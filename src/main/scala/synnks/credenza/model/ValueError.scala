@@ -1,4 +1,4 @@
-package synnks.credenza.config.model
+package synnks.credenza.model
 
 enum ValueError(val expected: String) {
   case InvalidIdentifier extends ValueError("a nonempty AWS profile or session identifier")

@@ -3,8 +3,8 @@ package synnks.credenza.config.sso
 import cats.data.{ EitherNec, EitherT }
 import cats.effect.{ Clock, IO, Resource }
 import cats.syntax.all.*
-import synnks.credenza.config.model.Region
-import synnks.credenza.config.model.ConfigNames.ProfileName
+import synnks.credenza.model.Region
+import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.config.sso.SsoApiClient.RoleCredentials
 
 import java.time.Instant

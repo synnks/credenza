@@ -1,6 +1,7 @@
 package synnks.credenza.config.model
 
-import ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.ValueError
 import AwsConfigError.Section
 
 enum AwsConfigError {

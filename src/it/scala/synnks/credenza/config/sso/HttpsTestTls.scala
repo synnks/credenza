@@ -8,7 +8,7 @@ import io.netty.handler.ssl.SslProvider
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient
 import sttp.model.Uri
-import synnks.credenza.config.model.Region
+import synnks.credenza.model.Region
 
 import java.util.concurrent.CompletableFuture
 import javax.net.ssl.{ SSLException, TrustManager, TrustManagerFactory }

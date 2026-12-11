@@ -4,8 +4,9 @@ import cats.data.EitherNec
 import cats.syntax.all.*
 import synnks.credenza.config.decoding.{ SectionDecoder, SsoDecoders }
 import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.reader.AwsProfileReader
+import synnks.credenza.model.SsoSession
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 object AwsConfig {
   import AwsConfigError.*

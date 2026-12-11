@@ -14,7 +14,8 @@ import software.amazon.awssdk.services.sso.SsoAsyncClient
 import software.amazon.awssdk.services.sso.model.{ GetRoleCredentialsRequest, GetRoleCredentialsResponse }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.config.model.{ Region, SsoProfile }
+import synnks.credenza.config.model.SsoProfile
+import synnks.credenza.model.Region
 import synnks.credenza.config.sso.SsoApiClient.*
 import synnks.credenza.config.sso.SsoCachedToken.{ RefreshMaterial, Secret }
 

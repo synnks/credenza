@@ -1,4 +1,4 @@
-package synnks.credenza.config.model
+package synnks.credenza.model
 
 object ConfigNames {
   private def isIdentifier(value: String): Boolean = value.matches("[A-Za-z0-9_/.%@:+-]+")

@@ -1,4 +1,4 @@
-package synnks.credenza.config.model
+package synnks.credenza.model
 
 import java.net.URI
 import scala.util.Try

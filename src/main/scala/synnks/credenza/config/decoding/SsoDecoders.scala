@@ -3,7 +3,8 @@ package synnks.credenza.config.decoding
 import cats.data.{ Kleisli, Validated }
 import cats.syntax.all.*
 import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 private[config] object SsoDecoders {
   import SectionDecoder.*

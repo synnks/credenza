@@ -4,8 +4,8 @@ import cats.data.EitherNec
 import io.circe.{ Json, JsonObject }
 import io.circe.parser.parse
 import munit.FunSuite
-import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.SessionName
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.SessionName
 import SsoCachedToken.Error as SsoTokenError
 
 import java.time.Instant

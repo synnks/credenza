@@ -3,8 +3,8 @@ package synnks.credenza.config.sso
 import cats.data.{ EitherNec, NonEmptyChain }
 import cats.effect.IO
 import cats.syntax.all.*
-import synnks.credenza.config.model.SsoSession
-import synnks.credenza.config.model.ConfigNames.SessionName
+import synnks.credenza.model.SsoSession
+import synnks.credenza.model.ConfigNames.SessionName
 import SsoCachedToken.Error
 
 import java.nio.ByteBuffer

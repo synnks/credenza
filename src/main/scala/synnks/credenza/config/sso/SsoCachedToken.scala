@@ -1,7 +1,7 @@
 package synnks.credenza.config.sso
 
 import java.time.Instant
-import synnks.credenza.config.model.{ Region, SsoStartUrl }
+import synnks.credenza.model.{ Region, SsoStartUrl }
 
 import SsoCachedToken.{ Error, RefreshMaterial, Secret }
 

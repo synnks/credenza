@@ -4,7 +4,7 @@ import cats.data.{ EitherNec, ValidatedNec }
 import cats.syntax.all.*
 import io.circe.{ Json, JsonObject }
 import io.circe.parser.parse
-import synnks.credenza.config.model.{ Region, SsoSession, SsoStartUrl }
+import synnks.credenza.model.{ Region, SsoSession, SsoStartUrl }
 import SsoCachedToken.{ Error as SsoTokenError, RefreshMaterial, Secret }
 
 import java.time.{ Instant, OffsetDateTime }

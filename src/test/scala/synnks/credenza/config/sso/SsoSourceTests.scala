@@ -3,8 +3,9 @@ package synnks.credenza.config.sso
 import cats.data.EitherNec
 import cats.effect.{ IO, Resource }
 import munit.CatsEffectSuite
-import synnks.credenza.config.model.{ AwsConfigError, Region, ValueError }
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.config.model.AwsConfigError
+import synnks.credenza.model.{ Region, ValueError }
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{ Files, Path }

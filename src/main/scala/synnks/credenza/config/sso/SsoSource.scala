@@ -7,7 +7,7 @@ import cats.syntax.all.*
 import software.amazon.awssdk.profiles.ProfileFileLocation
 import synnks.credenza.config.AwsConfig
 import synnks.credenza.config.model.{ AwsConfigError, SsoProfile }
-import synnks.credenza.config.model.ConfigNames.ProfileName
+import synnks.credenza.model.ConfigNames.ProfileName
 
 import java.io.IOException
 import java.nio.charset.StandardCharsets

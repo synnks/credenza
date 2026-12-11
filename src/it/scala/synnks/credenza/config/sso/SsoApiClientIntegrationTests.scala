@@ -9,8 +9,9 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder
 import io.circe.Json
 import munit.{ AnyFixture, Assertions, CatsEffectSuite, Location }
 import sttp.model.Uri
-import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.config.model.SsoProfile
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.sso.SsoApiClient.Error
 import synnks.credenza.config.sso.HttpsTestTls.{ TransportFailure, Trust }
 import synnks.credenza.config.sso.SsoApiClientIntegrationTests.*
