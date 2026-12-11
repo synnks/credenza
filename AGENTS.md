@@ -7,7 +7,7 @@ Read the relevant source package and its mirrored tests before making changes.
 
 - Keep AWS SDK parsing and Java collection conversion in `config/reader/`; decoders operate on immutable section data.
 - Keep shared validated values in `model/`, host configuration and login storage in `awscli/`, and SDK transport in `sso/`.
-- Keep application contracts and resolution in `credentials/`; compose resources in `CredentialResolution`.
+- Keep application contracts, resolution, and pure cache/recovery policy in `credentials/`; implement caching in `cache/` and compose resources in `CredentialResolution`.
 - Translate infrastructure exceptions at their adapter boundary; accumulate independent validation errors inside a single operation failure.
 - Protect sensitive leaf values and raw inputs in diagnostic representations; avoid redundant aggregate redaction.
 - Bind configuration keys to their value types through `Field[A]`, and construct domain values through their validated constructors.
@@ -29,6 +29,10 @@ Read the relevant source package and its mirrored tests before making changes.
 - Keep documentation edits focused and use semantic lines rather than fixed-width wrapping.
 
 ## Testing and Validation
+
+- Default to deterministic tests: use explicit examples for boundaries, regressions and precedence, exhaustive tables for small finite case sets, and controlled effects for lifecycle and concurrency.
+- Use ScalaCheck only for domain invariants over meaningful input variation or state sequences that can expose defects beyond concise examples, with independently specified expectations.
+- Keep deterministic tests in `*Tests.scala` and properties in `*Properties.scala`; add generators only where needed.
 
 Use an sbt runner and a JDK; the build has been verified with JDK 25.
 Scala and sbt versions are pinned in `build.sbt` and `project/build.properties`.

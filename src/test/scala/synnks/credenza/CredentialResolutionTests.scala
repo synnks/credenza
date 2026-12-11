@@ -6,11 +6,10 @@ import fs2.interop.reactivestreams.*
 import munit.CatsEffectSuite
 import software.amazon.awssdk.http.SdkHttpResponse
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
-import synnks.credenza.TestFixtures.{ resourceText, session, tempDirectory, valid }
+import synnks.credenza.TestFixtures.{ resourceText, tempDirectory, valid }
 import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenStore }
-import synnks.credenza.credentials.{ CredentialError, CredentialFailure }
-import synnks.credenza.model.LoginError
-import synnks.credenza.model.ConfigNames.ProfileName
+import synnks.credenza.credentials.CredentialCachePolicy
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.model.SsoApiError.SetupFailure
 import synnks.credenza.sso.SsoApiClient
 
@@ -29,11 +28,14 @@ class CredentialResolutionTests extends CatsEffectSuite {
   private def prepare(root: Path, expiry: Instant): IO[AwsCliProfileSource.Locations] = IO.blocking {
     val config    = resourceText("aws-config")
     val token     = resourceText("sso-token.json")
+    val aliases   =
+      "\n[profile alias]\nsso_session = Work\nsso_account_id = 000011112222\nsso_role_name = DeveloperAccess\n"
     val locations = AwsCliProfileSource.Locations(root.resolve("config"), root.resolve("cache"))
-    Files.writeString(locations.configFile, config)
+    Files.writeString(locations.configFile, config + aliases)
     Files.createDirectories(locations.cacheDirectory)
+    val session   = valid(SessionName.from("Work"))
     Files.writeString(
-      SsoTokenStore.pathFor(locations.cacheDirectory, session.name),
+      SsoTokenStore.pathFor(locations.cacheDirectory, session),
       token.replace("2030-05-01T12:00:00UTC", expiry.toString)
     )
     locations
@@ -79,7 +81,7 @@ class CredentialResolutionTests extends CatsEffectSuite {
       .flatMap(client => Resource.fromAutoCloseable(IO.pure(client)))
   }
 
-  test("compose profile selection and SDK acquisition, reading the login again on each request") {
+  test("compose actual profile selection, token loading, SDK request and shared caching with owned transport") {
     fixture.use { root =>
       val calls  = new AtomicInteger
       val closed = new AtomicInteger
@@ -90,22 +92,20 @@ class CredentialResolutionTests extends CatsEffectSuite {
         _         <- CredentialResolution
                        .resourceWithClients(
                          AwsCliProfileSource(locations),
+                         CredentialCachePolicy.default,
                          SsoApiClient.roleClientsWithTransport(transport(expiry, calls, closed), 5.seconds)
                        )
                        .use { result =>
                          val resolver = result.toOption.getOrElse(fail("Expected resolver"))
                          val staging  = valid(ProfileName.from("staging"))
+                         val alias    = valid(ProfileName.from("alias"))
                          for {
                            first  <- resolver.resolve(staging)
-                           _      <- IO.blocking(Files.delete(SsoTokenStore.pathFor(locations.cacheDirectory, session.name)))
-                           second <- resolver.resolve(staging)
+                           second <- resolver.resolve(alias)
                          } yield {
                            assertEquals(first.map(_.expiration), Right(expiry))
                            assertEquals(first.map(_.accessKeyId.value), Right("synthetic-key-id"))
-                           assertEquals(
-                             second,
-                             Left(CredentialFailure(staging, Some(session.name), CredentialError.Login(LoginError.NotFound)))
-                           )
+                           assertEquals(second, first)
                            assertEquals(calls.get(), 1)
                            assertEquals(closed.get(), 0)
                          }
@@ -118,6 +118,7 @@ class CredentialResolutionTests extends CatsEffectSuite {
     CredentialResolution
       .resourceWithClients(
         _ => IO(fail("Profile selection must not run during initialization")),
+        CredentialCachePolicy.default,
         Resource.pure(Left(SetupFailure.InitializationFailed))
       )
       .use(result => IO(assertEquals(result, Left(SetupFailure.InitializationFailed))))

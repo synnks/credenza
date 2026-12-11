@@ -11,6 +11,12 @@ It selects a named profile, resolves its SSO session, and uses that session's ca
 Callers receive role credentials with their actual expiration; SSO access and refresh tokens remain internal to source handling.
 Expired credentials are rejected, and errors distinguish configuration problems, unusable logins, and service failures.
 Credential values and raw configuration content are excluded from diagnostics.
+
+A shared resolver owns an in-memory cache and reuses role credentials for the same configured SSO role.
+Concurrent requests for the same retained cache entry share credential acquisition.
+Replacement credentials are requested on demand as expiration approaches.
+Transient failures use a short retry cooldown and may fall back to still-valid credentials.
+Login material is reread on the next request after a login failure; session mismatches, access, TLS, and protocol failures are reported rather than hidden by cached credentials.
 Failures identify the selected profile, session when known, and API operation when applicable.
 
 ## Supported Sources
@@ -20,4 +26,5 @@ It respects `AWS_CONFIG_FILE` and keeps the SSO session's region separate from t
 Other credential-provider configurations are rejected explicitly.
 
 Resolution reads existing logins without modifying the AWS cache.
-An expired login requires reauthentication.
+Cached role credentials can outlive the SSO login that produced them, including when the login record is replaced externally.
+An expired login requires reauthentication when replacement role credentials are needed.
