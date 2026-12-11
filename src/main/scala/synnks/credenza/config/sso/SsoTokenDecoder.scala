@@ -4,8 +4,8 @@ import cats.data.{ EitherNec, ValidatedNec }
 import cats.syntax.all.*
 import io.circe.{ Json, JsonObject }
 import io.circe.parser.parse
-import synnks.credenza.config.model.{ Region, SsoSession, SsoStartUrl }
-import SsoCachedToken.{ Error as SsoTokenError, RefreshMaterial, Secret }
+import synnks.credenza.model.{ Region, Secret, SsoSession, SsoStartUrl }
+import SsoCachedToken.{ Error as SsoTokenError, RefreshMaterial }
 
 import java.time.{ Instant, OffsetDateTime }
 import scala.util.Try
@@ -37,7 +37,7 @@ private[config] object SsoTokenDecoder {
                   ).mapN(SsoCachedToken.apply).toEither
       selected <- Either
                     .cond(
-                      token.startUrl.value == session.startUrl.value && token.region == session.region,
+                      token.startUrl == session.startUrl && token.region == session.region,
                       token,
                       SsoTokenError.SessionMismatch
                     )

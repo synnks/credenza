@@ -3,8 +3,8 @@ package synnks.credenza.config.sso
 import cats.data.EitherNec
 import cats.effect.{ IO, Resource }
 import munit.CatsEffectSuite
-import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.SessionName
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.SessionName
 import SsoCachedToken.Error as SsoTokenError
 
 import java.nio.charset.StandardCharsets

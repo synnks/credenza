@@ -17,10 +17,11 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse, SsoOidcException }
-import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.config.model.SsoProfile
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.sso.SsoApiClient.Error
-import synnks.credenza.config.sso.SsoCachedToken.{ RefreshMaterial, Secret }
+import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
 
 import java.io.IOException
 import java.net.URI
@@ -112,11 +113,11 @@ class SsoApiClientTests extends CatsEffectSuite {
     } yield {
       val result   = credentials.toOption.getOrElse(fail("Expected role credentials"))
       assertEquals(result.expiration, Instant.parse("2030-01-01T00:00:00Z"))
-      assertEquals(result.toString, "RoleCredentials(<redacted>)")
+      assert(!result.toString.contains("synthetic-"))
       val newToken = refreshed.toOption.getOrElse(fail("Expected refreshed token"))
       assertEquals(newToken.expiresIn, 1.hour)
       assertEquals(newToken.refreshToken.map(_.value), Some("synthetic-new-refresh"))
-      assertEquals(newToken.toString, "RefreshedToken(<redacted>)")
+      assert(!newToken.toString.contains("synthetic-"))
     }
   }
 

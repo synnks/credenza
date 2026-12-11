@@ -1,6 +1,7 @@
 package synnks.credenza.config.model
 
-import ConfigNames.ProfileName
+import synnks.credenza.model.{ AccountId, Region, RoleName, SsoSession }
+import synnks.credenza.model.ConfigNames.ProfileName
 
 final case class SsoProfile(
   name: ProfileName,

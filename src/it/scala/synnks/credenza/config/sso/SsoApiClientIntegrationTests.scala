@@ -9,12 +9,13 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder
 import io.circe.Json
 import munit.{ AnyFixture, Assertions, CatsEffectSuite, Location }
 import sttp.model.Uri
-import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.config.model.SsoProfile
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.sso.SsoApiClient.Error
 import synnks.credenza.config.sso.HttpsTestTls.{ TransportFailure, Trust }
 import synnks.credenza.config.sso.SsoApiClientIntegrationTests.*
-import synnks.credenza.config.sso.SsoCachedToken.{ RefreshMaterial, Secret }
+import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
 
 import java.time.Instant
 import scala.concurrent.duration.*
@@ -53,7 +54,6 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
         assertEquals(credentials.secretAccessKey.value, "synthetic-key")
         assertEquals(credentials.sessionToken.value, "synthetic-session")
         assertEquals(credentials.expiration, Instant.parse("2030-01-01T00:00:00Z"))
-        assertEquals(credentials.toString, "RoleCredentials(<redacted>)")
       }
     }
   }
@@ -76,7 +76,6 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
         assertEquals(token.accessToken.value, "synthetic-new-token")
         assertEquals(token.expiresIn, 1.hour)
         assertEquals(token.refreshToken.map(_.value), Some("synthetic-new-refresh"))
-        assertEquals(token.toString, "RefreshedToken(<redacted>)")
       }
     }
   }

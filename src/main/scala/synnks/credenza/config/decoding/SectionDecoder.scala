@@ -4,6 +4,7 @@ import cats.data.{ Kleisli, ValidatedNec }
 import cats.syntax.all.*
 import synnks.credenza.config.model.*
 import AwsConfigError.Section
+import ConfigField.Field
 
 private[config] object SectionDecoder {
   import AwsConfigError.*
@@ -17,16 +18,16 @@ private[config] object SectionDecoder {
 
   def required[A](field: Field[A]): Decoder[A] = Kleisli { input =>
     input.properties
-      .get(field.id.key)
+      .get(field.key)
       .filter(_.nonEmpty)
-      .toValidNec(MissingSetting(input.section, field.id))
+      .toValidNec(MissingSetting(input.section, field))
       .andThen(value => decode(field, input.section, value))
   }
 
   def optional[A](field: Field[A]): Decoder[Option[A]] = Kleisli { input =>
-    input.properties.get(field.id.key).traverse(value => decode(field, input.section, value))
+    input.properties.get(field.key).traverse(value => decode(field, input.section, value))
   }
 
   private def decode[A](field: Field[A], section: Section, value: String): Validation[A] =
-    field.decode(value).leftMap(InvalidSetting(section, field.id, _)).toValidatedNec
+    field.decode(value).leftMap(InvalidSetting(section, field, _)).toValidatedNec
 }

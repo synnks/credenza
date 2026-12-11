@@ -3,18 +3,19 @@ package synnks.credenza.config.decoding
 import cats.data.{ Kleisli, Validated }
 import cats.syntax.all.*
 import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 private[config] object SsoDecoders {
   import SectionDecoder.*
 
   def profile(name: ProfileName, resolveSession: SessionName => Validation[SsoSession]): Decoder[SsoProfile] = {
-    val session = required(Field.sessionName).mapF(_.andThen(resolveSession))
+    val session = required(ConfigField.SsoSession).mapF(_.andThen(resolveSession))
     val decoded = (
       session,
-      required(Field.accountId),
-      required(Field.roleName),
-      optional(Field.region)
+      required(ConfigField.SsoAccountId),
+      required(ConfigField.SsoRoleName),
+      optional(ConfigField.Region)
     ).mapN(SsoProfile(name, _, _, _, _))
 
     Kleisli { input =>
@@ -24,8 +25,8 @@ private[config] object SsoDecoders {
 
   def session(name: SessionName): Decoder[SsoSession] =
     (
-      required(Field.startUrl),
-      required(Field.ssoRegion)
+      required(ConfigField.SsoStartUrl),
+      required(ConfigField.SsoRegion)
     ).mapN(SsoSession(name, _, _))
 
   private val incompatibleProfileFields = List(

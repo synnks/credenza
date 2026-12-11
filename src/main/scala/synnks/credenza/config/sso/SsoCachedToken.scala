@@ -1,9 +1,9 @@
 package synnks.credenza.config.sso
 
 import java.time.Instant
-import synnks.credenza.config.model.{ Region, SsoStartUrl }
+import synnks.credenza.model.{ Region, Secret, SsoStartUrl }
 
-import SsoCachedToken.{ Error, RefreshMaterial, Secret }
+import SsoCachedToken.{ Error, RefreshMaterial }
 
 final case class SsoCachedToken private[config] (
   startUrl: SsoStartUrl,
@@ -14,27 +14,15 @@ final case class SsoCachedToken private[config] (
 ) {
   def validAccessToken(now: Instant): Either[Error, Secret] =
     Either.cond(now.isBefore(expiresAt), accessToken, Error.ExpiredToken)
-
-  override def toString: String = "SsoCachedToken(<redacted>)"
 }
 
 object SsoCachedToken {
-  final class Secret private (val value: String) {
-    override def toString: String = "<redacted>"
-  }
-
-  object Secret {
-    def from(value: String): Option[Secret] = Option.when(value.nonEmpty)(new Secret(value))
-  }
-
   final case class RefreshMaterial private[config] (
     clientId: Secret,
     clientSecret: Secret,
     refreshToken: Secret,
     registrationExpiresAt: Instant
-  ) {
-    override def toString: String = "RefreshMaterial(<redacted>)"
-  }
+  )
 
   enum Error {
     case NotFound

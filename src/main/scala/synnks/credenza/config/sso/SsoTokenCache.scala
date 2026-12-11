@@ -3,8 +3,8 @@ package synnks.credenza.config.sso
 import cats.data.{ EitherNec, NonEmptyChain }
 import cats.effect.IO
 import cats.syntax.all.*
-import synnks.credenza.config.model.SsoSession
-import synnks.credenza.config.model.ConfigNames.SessionName
+import synnks.credenza.model.SsoSession
+import synnks.credenza.model.ConfigNames.SessionName
 import SsoCachedToken.Error
 
 import java.nio.ByteBuffer
@@ -19,9 +19,7 @@ object SsoTokenCache {
     override def toString: String = "Snapshot(<redacted>)"
   }
 
-  final case class Stored private[sso] (token: SsoCachedToken, snapshot: Snapshot) {
-    override def toString: String = "Stored(<redacted>)"
-  }
+  final case class Stored private[sso] (token: SsoCachedToken, snapshot: Snapshot)
 
   private def hex(bytes: Array[Byte]): String = bytes.iterator.map(b => f"${b & 0xff}%02x").mkString
 

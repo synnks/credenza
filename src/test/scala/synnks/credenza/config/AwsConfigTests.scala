@@ -3,7 +3,8 @@ package synnks.credenza.config
 import cats.data.EitherNec
 import munit.FunSuite
 import synnks.credenza.config.model.*
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.*
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.model.AwsConfigError.Section as ConfigSection
 
 import scala.io.Source
@@ -97,26 +98,27 @@ class AwsConfigTests extends FunSuite {
     assertEquals(errors(resolve(text)), List(MissingSetting(profileSection, ConfigField.SsoAccountId)))
   }
 
-  test("accept AWS whitespace, CRLF, full-line comments, and inline comments") {
-    val text = """# comment
+  test("accept AWS whitespace, comments, CRLF and last values in repeated sections") {
+    val url  = "https://example.awsapps.com/start?view=roles#landing"
+    val text = s"""# comment
                  |[ profile   staging ] ; comment
                  |sso_session = Work # shared session
                  |
+                 |sso_account_id=999999999999
+                 |[profile staging]
                  |sso_account_id=000011112222
+                 |sso_role_name = ReadOnlyAccess
                  |sso_role_name = DeveloperAccess
                  |region = eu-west-1 ; service region
                  |[ sso-session Work ]
-                 |sso_start_url = https://example.awsapps.com/start
+                 |sso_start_url = $url
                  |sso_region = eu-central-1
                  |; comment
                  |""".stripMargin.replace("\n", "\r\n")
-    assertEquals(resolve(text), Right(staging))
-  }
-
-  test("preserve URL characters that are not whitespace-prefixed comments") {
-    val url    = "https://example.awsapps.com/start?view=roles#landing"
-    val result = resolve(config(session = sessionSettings.replace(staging.session.startUrl.value, url)))
-    assertEquals(result.map(_.session.startUrl.value), Right(url))
+    assertEquals(
+      resolve(text),
+      Right(staging.copy(session = staging.session.copy(startUrl = valid(SsoStartUrl.from(url)))))
+    )
   }
 
   test("use case-sensitive setting names as the AWS reader does") {
@@ -144,9 +146,11 @@ class AwsConfigTests extends FunSuite {
     )
   }
 
-  test("report a missing session and continue validating independent profile fields") {
-    val text =
-      config(profileSettings.replace("sso_session = Work", "sso_session = missing").replace("000011112222", "123"))
+  test("report a missing session, ignore unrelated session errors and continue independent profile validation") {
+    val text = config(
+      profileSettings.replace("sso_session = Work", "sso_session = missing").replace("000011112222", "123"),
+      session = "sso_start_url = not-a-url\nsso_region ="
+    )
     assertEquals(
       errors(resolve(text)),
       List(
@@ -156,21 +160,33 @@ class AwsConfigTests extends FunSuite {
     )
   }
 
-  test("accumulate independent errors from the profile and referenced session") {
-    val text = config(
-      profile = "sso_session = Work\nsso_account_id = 123\nsso_role_name =\nregion = bad region",
-      session = "sso_start_url = not-a-url\nsso_region ="
-    )
-    assertEquals(
-      errors(resolve(text)),
-      List(
-        InvalidSetting(sessionSection, ConfigField.SsoStartUrl, ValueError.InvalidStartUrl),
-        MissingSetting(sessionSection, ConfigField.SsoRegion),
-        InvalidSetting(profileSection, ConfigField.SsoAccountId, ValueError.InvalidAccountId),
-        MissingSetting(profileSection, ConfigField.SsoRoleName),
+  test("accumulate every combination of independent profile and session errors in schema order") {
+    val defects = List(
+      (
+        "sso_start_url = https://example.awsapps.com/start",
+        "sso_start_url = not-a-url",
+        InvalidSetting(sessionSection, ConfigField.SsoStartUrl, ValueError.InvalidStartUrl)
+      ),
+      ("sso_region = eu-central-1", "sso_region =", MissingSetting(sessionSection, ConfigField.SsoRegion)),
+      (
+        "sso_account_id = 000011112222",
+        "sso_account_id = 123",
+        InvalidSetting(profileSection, ConfigField.SsoAccountId, ValueError.InvalidAccountId)
+      ),
+      ("sso_role_name = DeveloperAccess", "sso_role_name =", MissingSetting(profileSection, ConfigField.SsoRoleName)),
+      (
+        "region = eu-west-1",
+        "region = bad region",
         InvalidSetting(profileSection, ConfigField.Region, ValueError.InvalidRegion)
       )
     )
+    for {
+      size     <- 1 to defects.size
+      selected <- defects.combinations(size)
+    } {
+      val text = selected.foldLeft(config()) { case (text, (original, invalid, _)) => text.replace(original, invalid) }
+      assertEquals(errors(resolve(text)), selected.map(_._3))
+    }
   }
 
   List(
@@ -180,14 +196,18 @@ class AwsConfigTests extends FunSuite {
   ).foreach { (key, field) =>
     test(s"require profile $key") {
       val without = profileSettings.linesIterator.filterNot(_.startsWith(s"$key =")).mkString("\n")
-      assertEquals(errors(resolve(config(without))), List(MissingSetting(profileSection, field)))
+      List(without, s"$without\n$key =").foreach { settings =>
+        assertEquals(errors(resolve(config(settings))), List(MissingSetting(profileSection, field)))
+      }
     }
   }
 
   List("sso_start_url" -> ConfigField.SsoStartUrl, "sso_region" -> ConfigField.SsoRegion).foreach { (key, field) =>
     test(s"require session $key") {
       val without = sessionSettings.linesIterator.filterNot(_.startsWith(s"$key =")).mkString("\n")
-      assertEquals(errors(resolve(config(session = without))), List(MissingSetting(sessionSection, field)))
+      List(without, s"$without\n$key =").foreach { settings =>
+        assertEquals(errors(resolve(config(session = settings))), List(MissingSetting(sessionSection, field)))
+      }
     }
   }
 
@@ -231,21 +251,6 @@ class AwsConfigTests extends FunSuite {
         List(UnsupportedProfile(name, field))
       )
     }
-  }
-
-  test("merge repeated sections and use the last duplicate setting") {
-    val text = s"""[profile staging]
-                 |sso_session = Work
-                 |sso_account_id = 999999999999
-                 |[profile staging]
-                 |sso_account_id = 000011112222
-                 |sso_role_name = ReadOnlyAccess
-                 |sso_role_name = DeveloperAccess
-                 |region = eu-west-1
-                 |[sso-session Work]
-                 |$sessionSettings
-                 |""".stripMargin
-    assertEquals(resolve(text), Right(staging))
   }
 
   test("translate malformed syntax to a redacted error") {

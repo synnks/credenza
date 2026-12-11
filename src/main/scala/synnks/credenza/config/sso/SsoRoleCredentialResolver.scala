@@ -3,9 +3,8 @@ package synnks.credenza.config.sso
 import cats.data.{ EitherNec, EitherT }
 import cats.effect.{ Clock, IO, Resource }
 import cats.syntax.all.*
-import synnks.credenza.config.model.Region
-import synnks.credenza.config.model.ConfigNames.ProfileName
-import synnks.credenza.config.sso.SsoApiClient.RoleCredentials
+import synnks.credenza.model.{ Region, RoleCredentials }
+import synnks.credenza.model.ConfigNames.ProfileName
 
 import java.time.Instant
 import scala.concurrent.duration.*
@@ -62,7 +61,7 @@ object SsoRoleCredentialResolver {
                            request.value
                          })
           after       <- EitherT.liftF[IO, Error, Instant](now)
-          _           <- EitherT.cond[IO](after.isBefore(credentials.expiration), (), Error.ExpiredCredentials: Error)
+          _           <- EitherT.cond[IO](credentials.isValidAt(after), (), Error.ExpiredCredentials: Error)
         } yield credentials
         result.value.map(_.toEitherNec)
     }

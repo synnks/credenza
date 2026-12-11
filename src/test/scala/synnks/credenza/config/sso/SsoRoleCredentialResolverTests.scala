@@ -13,9 +13,8 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.config.model.{ Region, ValueError }
-import synnks.credenza.config.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.config.sso.SsoApiClient.RoleCredentials
+import synnks.credenza.model.{ Region, RoleCredentials, ValueError }
+import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.sso.SsoRoleCredentialResolver.Error
 
 import java.nio.charset.StandardCharsets
@@ -121,7 +120,6 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
         assertEquals(credentials.secretAccessKey.value, "synthetic-secret-key")
         assertEquals(credentials.sessionToken.value, "synthetic-session-token")
         assertEquals(credentials.expiration, expiration)
-        assertEquals(credentials.toString, "RoleCredentials(<redacted>)")
         assertEquals(recorded, List("open:eu-central-1", "close"))
       }
     }
