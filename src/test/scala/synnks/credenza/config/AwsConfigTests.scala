@@ -2,45 +2,36 @@ package synnks.credenza.config
 
 import cats.data.EitherNec
 import munit.FunSuite
+import synnks.credenza.TestFixtures.{ resourceText, roleSource, session, valid }
 import synnks.credenza.config.model.*
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.model.AwsConfigError.Section as ConfigSection
 
-import scala.io.Source
-import scala.util.Using
-
 class AwsConfigTests extends FunSuite {
   import AwsConfigError.*
 
-  private val fixture = Using.resource(Source.fromResource("aws-config"))(_.mkString)
-
-  private def valid[A](value: Either[ValueError, A]): A = value.fold(error => fail(error.expected), identity)
+  private val fixture = resourceText("aws-config")
 
   private val name           = valid(ProfileName.from("staging"))
-  private val sessionName    = valid(SessionName.from("Work"))
   private val profileSection = ConfigSection.Profile(name)
-  private val sessionSection = ConfigSection.Session(sessionName)
+  private val sessionSection = ConfigSection.Session(session.name)
 
   private val staging = SsoProfile(
     name,
-    SsoSession(
-      sessionName,
-      valid(SsoStartUrl.from("https://example.awsapps.com/start")),
-      valid(Region.from("eu-central-1"))
-    ),
-    valid(AccountId.from("000011112222")),
-    valid(RoleName.from("DeveloperAccess")),
+    session,
+    roleSource.accountId,
+    roleSource.roleName,
     Some(valid(Region.from("eu-west-1")))
   )
 
   private val profileSettings = """sso_session = Work
-                                |sso_account_id = 000011112222
-                                |sso_role_name = DeveloperAccess
-                                |region = eu-west-1""".stripMargin
+                                 |sso_account_id = 000011112222
+                                 |sso_role_name = DeveloperAccess
+                                 |region = eu-west-1""".stripMargin
 
   private val sessionSettings = """sso_start_url = https://example.awsapps.com/start
-                                |sso_region = eu-central-1""".stripMargin
+                                 |sso_region = eu-central-1""".stripMargin
 
   private def config(profile: String = profileSettings, session: String = sessionSettings): String =
     s"[profile staging]\n$profile\n[sso-session Work]\n$session\n"

@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.{ IO, Outcome, Resource }
 import cats.syntax.all.*
@@ -9,13 +9,13 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder
 import io.circe.Json
 import munit.{ AnyFixture, Assertions, CatsEffectSuite, Location }
 import sttp.model.Uri
-import synnks.credenza.config.model.SsoProfile
 import synnks.credenza.model.*
-import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.config.sso.SsoApiClient.Error
-import synnks.credenza.config.sso.HttpsTestTls.{ TransportFailure, Trust }
-import synnks.credenza.config.sso.SsoApiClientIntegrationTests.*
-import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
+import synnks.credenza.model.SsoApiError as Error
+import synnks.credenza.model.SsoApiError.ResponseFailure
+import synnks.credenza.sso.HttpsTestTls.{ TransportFailure, Trust }
+import synnks.credenza.sso.SsoApiClient.RefreshRequest
+import synnks.credenza.sso.SsoApiClientIntegrationTests.*
+import synnks.credenza.model.SsoLogin.RefreshMaterial
 
 import java.time.Instant
 import scala.concurrent.duration.*
@@ -33,11 +33,12 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
     test(name)(body.timeout(scenarioTimeout))
 
   integration("GetRoleCredentials sends the exact unsigned request over verified HTTPS") {
-    withClient("role") { (base, api) =>
+    val base = connection().baseUri.addPath("role")
+    HttpsTestTls.client(connection(), apiTimeout)(_.role(region, Some(base.toJavaUri))).use { (api, _) =>
       val path = urlPathEqualTo(base.addPath("federation", "credentials").pathToString)
       for {
         _        <- stub(get(path).willReturn(okJson(roleResponse.noSpaces)))
-        result   <- api.getRoleCredentials(profile, secret("synthetic-access-token"))
+        result   <- api.getRoleCredentials(account, roleName, secret("synthetic-access-token"))
         _        <- verifyRequest(
                       getRequestedFor(path)
                         .withHeader("x-amz-sso_bearer_token", equalTo("synthetic-access-token"))
@@ -63,7 +64,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       val path = urlPathEqualTo(base.addPath("token").pathToString)
       for {
         _      <- stub(post(path).willReturn(okJson(tokenResponse.noSpaces)))
-        result <- api.refresh(material)
+        result <- api(material)
         _      <- verifyRequest(
                     postRequestedFor(path)
                       .withHeader("Content-Type", equalTo("application/json"))
@@ -97,8 +98,8 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       val malformed = tokenResponse.noSpaces.dropRight(1)
       for {
         _      <- stub(post(urlPathEqualTo(base.addPath("token").pathToString)).willReturn(okJson(malformed)))
-        result <- api.refresh(material)
-      } yield assertEquals(result, Left(Error.InvalidResponse))
+        result <- api(material)
+      } yield assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.Malformed)))
     }
   }
 
@@ -109,7 +110,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
                     post(urlPathEqualTo(base.addPath("token").pathToString))
                       .willReturn(okJson(tokenResponse.noSpaces).withFixedDelay(delayedResponse.toMillis.toInt))
                   )
-        result <- api.refresh(material)
+        result <- api(material)
       } yield assertEquals(result, Left(Error.TimedOut))
     }
   }
@@ -130,9 +131,9 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
                        .atPriority(2)
                        .willReturn(okJson(tokenResponse.noSpaces).withFixedDelay(delayedResponse.toMillis.toInt))
                    )
-        outcome <- cancelAfterRequest(api.refresh(material), postRequestedFor(path))
+        outcome <- cancelAfterRequest(api(material), postRequestedFor(path))
         _       <- stub(post(path).atPriority(1).willReturn(okJson(tokenResponse.noSpaces)))
-        next    <- api.refresh(material).timeout(connectionRecoveryTimeout)
+        next    <- api(material).timeout(connectionRecoveryTimeout)
       } yield {
         assert(outcome.isCanceled)
         assertEquals(success(next).accessToken.value, "synthetic-new-token")
@@ -153,10 +154,10 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       withClient(scenario) { (base, api) =>
         for {
           _      <- stub(post(urlPathEqualTo(base.addPath("token").pathToString)).willReturn(response))
-          result <- api.refresh(material)
+          result <- api(material)
         } yield {
           val error = result.swap.getOrElse(fail("Expected an invalid refresh grant"))
-          assertEquals(error, Error.InvalidGrant)
+          assertEquals(error, Error.RefreshGrantRejected)
           assert(!result.toString.contains("synthetic-secret"))
           assert(!error.message.contains("synthetic-secret"))
         }
@@ -173,19 +174,21 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
                         .atPriority(2)
                         .willReturn(jsonResponse(body.noSpaces + " " * SsoApiClient.MaxResponseBytes, status))
                     )
-          result <- api.refresh(material)
+          result <- api(material)
           _      <- stub(post(path).atPriority(1).willReturn(okJson(tokenResponse.noSpaces)))
-          next   <- api.refresh(material).timeout(connectionRecoveryTimeout)
+          next   <- api(material).timeout(connectionRecoveryTimeout)
         } yield {
-          assertEquals(result, Left(Error.InvalidResponse))
+          assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.TooLarge)))
           assertEquals(success(next).accessToken.value, "synthetic-new-token")
         }
       }
     }
 
-  private def withClient[A](scenario: String)(run: (Uri, SsoApiClient) => IO[A]): IO[A] = {
+  private def withClient[A](scenario: String)(run: (Uri, RefreshRequest) => IO[A]): IO[A] = {
     val base = connection().baseUri.addPath(scenario)
-    HttpsTestTls.client(connection(), profile.session.region, base, apiTimeout).use((api, _) => run(base, api))
+    HttpsTestTls
+      .client(connection(), apiTimeout)(_.refresh(region, Some(base.toJavaUri)))
+      .use((api, _) => run(base, api))
   }
 
   private def wireMock: WireMock = new WireMock(connection().adminHost, connection().adminPort)
@@ -217,14 +220,13 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
     }
 
   private def rejected(trust: Trust, base: Uri): IO[Unit] =
-    HttpsTestTls.client(connection(), profile.session.region, base, apiTimeout, trust).use { (api, failure) =>
+    HttpsTestTls.client(connection(), apiTimeout, trust)(_.refresh(region, Some(base.toJavaUri))).use { (api, failure) =>
       for {
-        result <- api.refresh(material)
+        result <- api(material)
         cause  <- failure.timeout(observationTimeout)
       } yield {
         val error = result.swap.getOrElse(fail("Expected a TLS failure"))
-        assertEquals(error, Error.TransportUnavailable)
-        assertEquals(error.message, "Could not reach the SSO service.")
+        assertEquals(error, Error.TlsRejected)
         assertEquals(cause, TransportFailure.Tls)
       }
     }
@@ -246,17 +248,9 @@ private object SsoApiClientIntegrationTests extends Assertions {
 
   final private case class RecordedRequest(bodyIsEmpty: Boolean, queryParameters: Set[String])
 
-  private val profile  = SsoProfile(
-    valid(ProfileName.from("staging")),
-    SsoSession(
-      valid(SessionName.from("Work")),
-      valid(SsoStartUrl.from("https://example.awsapps.com/start")),
-      valid(Region.from("eu-central-1"))
-    ),
-    valid(AccountId.from("000011112222")),
-    valid(RoleName.from("Admin+ReadOnly")),
-    None
-  )
+  private val region   = valid(Region.from("eu-central-1"))
+  private val account  = valid(AccountId.from("000011112222"))
+  private val roleName = valid(RoleName.from("Admin+ReadOnly"))
   private val material = RefreshMaterial(
     secret("synthetic-client-id"),
     secret("synthetic-client-secret"),

@@ -6,7 +6,9 @@ Read the relevant source package and its mirrored tests before making changes.
 ## Functional Design
 
 - Keep AWS SDK parsing and Java collection conversion in `config/reader/`; decoders operate on immutable section data.
-- Keep shared validated values in `model/` and SSO cache I/O and JSON decoding in `config/sso/`.
+- Keep shared validated values in `model/`, host configuration and login storage in `awscli/`, and SDK transport in `sso/`.
+- Keep application contracts and resolution in `credentials/`; compose resources in `CredentialResolution`.
+- Translate infrastructure exceptions at their adapter boundary; accumulate independent validation errors inside a single operation failure.
 - Protect sensitive leaf values and raw inputs in diagnostic representations; avoid redundant aggregate redaction.
 - Bind configuration keys to their value types through `Field[A]`, and construct domain values through their validated constructors.
 - Compose independent validation with Cats; use sequential validation when a lookup depends on a decoded value.
@@ -19,6 +21,8 @@ Read the relevant source package and its mirrored tests before making changes.
 - Target Scala/JVM with GraalVM Native Image for standalone distribution.
 - Put project settings in `build.sbt` and sbt plugins in `project/plugins.sbt`.
 - Use Scalafmt for both source and build files; follow the surrounding code for conventions the formatter does not cover.
+- Keep supporting type aliases in the companion object of their owning type.
+- Use algebraic data types and pattern matching instead of `isInstanceOf` checks or casts; use typed exception assertions in tests.
 - Keep the top-level README focused on project purpose, architectural responsibilities, and supported behavior rather than implementation details or technology inventories; keep contributor guidance in `AGENTS.md`.
 - Use Mermaid for diagrams in documentation.
 - Document current behavior and usage in READMEs; keep roadmap notes and change history out.

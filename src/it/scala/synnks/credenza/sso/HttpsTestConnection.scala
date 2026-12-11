@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import sttp.model.Uri
 

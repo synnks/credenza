@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.IO
 import fs2.{ text, Chunk }

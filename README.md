@@ -11,6 +11,7 @@ It selects a named profile, resolves its SSO session, and uses that session's ca
 Callers receive role credentials with their actual expiration; SSO access and refresh tokens remain internal to source handling.
 Expired credentials are rejected, and errors distinguish configuration problems, unusable logins, and service failures.
 Credential values and raw configuration content are excluded from diagnostics.
+Failures identify the selected profile, session when known, and API operation when applicable.
 
 ## Supported Sources
 

@@ -1,11 +1,9 @@
-package synnks.credenza.config.sso
+package synnks.credenza.awscli
 
-import cats.data.{ EitherNec, NonEmptyChain }
 import cats.effect.IO
 import cats.syntax.all.*
-import synnks.credenza.model.SsoSession
+import synnks.credenza.model.{ LoginError, SsoLogin, SsoRoleSource, SsoSession }
 import synnks.credenza.model.ConfigNames.SessionName
-import SsoCachedToken.Error
 
 import java.nio.ByteBuffer
 import java.nio.charset.{ CharacterCodingException, CodingErrorAction }
@@ -14,12 +12,12 @@ import java.nio.file.{ Files, NoSuchFileException, Path }
 import java.io.IOException
 import java.security.MessageDigest
 
-object SsoTokenCache {
-  final case class Snapshot private[sso] (path: Path, sha256: String) {
+object SsoTokenStore {
+  final private[awscli] case class Snapshot(path: Path, sha256: String) {
     override def toString: String = "Snapshot(<redacted>)"
   }
 
-  final case class Stored private[sso] (token: SsoCachedToken, snapshot: Snapshot)
+  final private[awscli] case class Stored(token: SsoLogin, snapshot: Snapshot)
 
   private def hex(bytes: Array[Byte]): String = bytes.iterator.map(b => f"${b & 0xff}%02x").mkString
 
@@ -30,21 +28,24 @@ object SsoTokenCache {
     directory.resolve(hex(bytes) + ".json")
   }
 
-  def load(directory: Path, session: SsoSession): IO[EitherNec[Error, Stored]] =
+  def read(source: SsoRoleSource): IO[Either[LoginError, SsoLogin]] =
+    readStored(source.cacheDirectory, source.session).map(_.map(_.token))
+
+  private[awscli] def readStored(directory: Path, session: SsoSession): IO[Either[LoginError, Stored]] =
     IO.defer {
       val path = pathFor(directory, session.name)
       readBytes(path).map(_.flatMap(bytes => decode(bytes, session, path)))
     }
 
-  private def readBytes(path: Path): IO[EitherNec[Error, Array[Byte]]] =
+  private def readBytes(path: Path): IO[Either[LoginError, Array[Byte]]] =
     IO.blocking(Files.readAllBytes(path))
-      .map(_.asRight[NonEmptyChain[Error]])
+      .map(_.asRight[LoginError])
       .recover {
-        case _: NoSuchFileException => Left(NonEmptyChain.one(Error.NotFound))
-        case _: IOException         => Left(NonEmptyChain.one(Error.Unreadable))
+        case _: NoSuchFileException                => Left(LoginError.NotFound)
+        case _: IOException | _: SecurityException => Left(LoginError.Unreadable)
       }
 
-  private def decode(bytes: Array[Byte], session: SsoSession, path: Path): EitherNec[Error, Stored] =
+  private def decode(bytes: Array[Byte], session: SsoSession, path: Path): Either[LoginError, Stored] =
     for {
       text  <- Either
                  .catchOnly[CharacterCodingException] {
@@ -55,8 +56,7 @@ object SsoTokenCache {
                      .decode(ByteBuffer.wrap(bytes))
                      .toString
                  }
-                 .leftMap(_ => Error.Unreadable)
-                 .toEitherNec
+                 .leftMap(_ => LoginError.Unreadable)
       token <- SsoTokenDecoder.decode(text, session)
     } yield Stored(token, Snapshot(path, hex(MessageDigest.getInstance("SHA-256").digest(bytes))))
 }

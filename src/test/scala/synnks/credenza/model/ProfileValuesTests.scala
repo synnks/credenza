@@ -1,7 +1,10 @@
 package synnks.credenza.model
 
 import munit.FunSuite
+import synnks.credenza.TestFixtures.{ roleSource, secret, valid }
 import ConfigNames.{ ProfileName, SessionName }
+
+import java.nio.file.Path
 
 class ProfileValuesTests extends FunSuite {
   test("account IDs preserve leading zeroes and require twelve ASCII digits") {
@@ -81,12 +84,29 @@ class ProfileValuesTests extends FunSuite {
     assert(compileErrors("val secret: Secret = \"raw\"").nonEmpty)
   }
 
-  test("redact sensitive values in diagnostics") {
-    val token = Secret.from("synthetic-secret").getOrElse(fail("Expected a synthetic test secret"))
-    val url   = SsoStartUrl
-      .from("https://example.awsapps.com/start?value=synthetic-query")
-      .fold(error => fail(error.expected), identity)
+  test("each configured component distinguishes the role source identity") {
+    val session = roleSource.session
+    val changed = List(
+      roleSource.copy(cacheDirectory = roleSource.cacheDirectory.resolve("child/..")),
+      roleSource.copy(accountId = valid(AccountId.from("111122223333"))),
+      roleSource.copy(roleName = valid(RoleName.from("ReadOnly"))),
+      roleSource.copy(session = session.copy(name = valid(SessionName.from("work")))),
+      roleSource.copy(session = session.copy(region = valid(Region.from("us-east-1")))),
+      roleSource.copy(session = session.copy(startUrl = valid(SsoStartUrl.from("https://Example.awsapps.com/start"))))
+    )
+    changed.foreach(source => assertNotEquals(source, roleSource))
+  }
+
+  test("redact sensitive values and source paths in diagnostics") {
+    val token  = secret("synthetic-secret")
+    val url    = valid(SsoStartUrl.from("https://example.awsapps.com/start?value=synthetic-query"))
+    val source = roleSource.copy(
+      cacheDirectory = Path.of("synthetic-private-path"),
+      session = roleSource.session.copy(startUrl = url)
+    )
     assert(!token.toString.contains(token.value))
     assert(!url.toString.contains("synthetic-query"))
+    assert(!source.toString.contains("synthetic-private-path"))
+    assert(!source.toString.contains("synthetic-query"))
   }
 }

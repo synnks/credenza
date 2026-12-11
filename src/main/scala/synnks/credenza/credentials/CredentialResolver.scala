@@ -1,0 +1,17 @@
+package synnks.credenza.credentials
+
+import cats.data.EitherT
+import cats.effect.IO
+import synnks.credenza.model.ConfigNames.ProfileName
+
+final class CredentialResolver(profiles: ProfileSource, loader: CredentialLoader) {
+  def resolve(profile: ProfileName): IO[CredentialFailure.Result] = {
+    val result = for {
+      source <- EitherT(IO.defer(profiles.resolve(profile)))
+                  .leftMap(error => CredentialFailure(profile, None, CredentialError.Configuration(error)))
+      role   <-
+        EitherT(loader.load(source)).leftMap(error => CredentialFailure(profile, Some(source.session.name), error))
+    } yield role
+    result.value
+  }
+}
