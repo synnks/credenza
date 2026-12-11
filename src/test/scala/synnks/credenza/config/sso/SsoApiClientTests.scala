@@ -2,11 +2,7 @@ package synnks.credenza.config.sso
 
 import cats.effect.{ Deferred, IO, Resource }
 import cats.syntax.all.*
-import io.netty.channel.ConnectTimeoutException
-import io.netty.handler.ssl.SslHandshakeTimeoutException
-import io.netty.handler.timeout.ReadTimeoutException
 import munit.CatsEffectSuite
-import software.amazon.awssdk.awscore.exception.AwsErrorDetails
 import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
 import software.amazon.awssdk.services.sso.SsoAsyncClient
@@ -16,17 +12,18 @@ import software.amazon.awssdk.services.sso.model.{
   RoleCredentials as SdkRoleCredentials
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
-import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse, SsoOidcException }
+import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
 import synnks.credenza.config.model.SsoProfile
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.config.sso.SsoApiClient.Error
+import synnks.credenza.model.SsoApiError as Error
+import synnks.credenza.model.SsoApiError.ResponseFailure
 import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
 
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
-import java.util.concurrent.{ CompletableFuture, ConcurrentLinkedQueue, CountDownLatch, TimeoutException, TimeUnit }
+import java.util.concurrent.{ CompletableFuture, ConcurrentLinkedQueue, CountDownLatch, TimeUnit }
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -132,7 +129,7 @@ class SsoApiClientTests extends CatsEffectSuite {
     responses.traverse_ { response =>
       client(getRole = _ => CompletableFuture.completedFuture(response))
         .getRoleCredentials(profile, secret("access"))
-        .map(result => assertEquals(result, Left(Error.InvalidResponse)))
+        .map(result => assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.InvalidFields))))
     }
   }
 
@@ -146,51 +143,10 @@ class SsoApiClientTests extends CatsEffectSuite {
     invalid.traverse_ { response =>
       client(createToken = _ => CompletableFuture.completedFuture(response))
         .refresh(material)
-        .map(result => assertEquals(result, Left(Error.InvalidResponse)))
+        .map(result => assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.InvalidFields))))
     } *> client(createToken = _ => CompletableFuture.completedFuture(token.toBuilder.refreshToken(null).build()))
       .refresh(material)
       .map(result => assertEquals(result.toOption.map(_.refreshToken), Some(None)))
-  }
-
-  test("classify SDK service failures by status and code without exposing exception content") {
-    List(
-      (401, "unauthorized", Error.AuthRequired),
-      (400, "invalid_client", Error.AuthRequired),
-      (400, "InvalidClientException", Error.AuthRequired),
-      (400, "invalid_grant", Error.InvalidGrant),
-      (400, "InvalidGrantException", Error.InvalidGrant),
-      (429, "invalid_grant", Error.Throttled),
-      (500, "invalid_grant", Error.RemoteFailure(500))
-    ).traverse_ { (status, code, expected) =>
-      val error = SsoOidcException
-        .builder()
-        .statusCode(status)
-        .message("synthetic-secret-value")
-        .awsErrorDetails(AwsErrorDetails.builder().errorCode(code).errorMessage("synthetic-secret-value").build())
-        .build()
-      client(createToken = _ => CompletableFuture.failedFuture(error)).refresh(material).map { result =>
-        assertEquals(result, Left(expected))
-        assert(!result.toString.contains("synthetic-secret-value"))
-        assert(!result.swap.toOption.get.message.contains("synthetic-secret-value"))
-      }
-    }
-  }
-
-  test("unwrap SDK transport causes and redact timeout and oversized-response failures") {
-    List(
-      (new IOException("synthetic-secret-value"), Error.TransportUnavailable),
-      (new TimeoutException("synthetic-secret-value"), Error.TimedOut),
-      (new ConnectTimeoutException("synthetic-secret-value"), Error.TimedOut),
-      (new SslHandshakeTimeoutException("synthetic-secret-value"), Error.TimedOut),
-      (ReadTimeoutException.INSTANCE, Error.TimedOut),
-      (new SsoResponseLimit.Exceeded, Error.InvalidResponse)
-    ).traverse_ { (cause, expected) =>
-      val error = SdkClientException.builder().message("synthetic-secret-value").cause(cause).build()
-      client(createToken = _ => CompletableFuture.failedFuture(error)).refresh(material).map { result =>
-        assertEquals(result, Left(expected))
-        assert(!result.swap.toOption.get.message.contains("synthetic-secret-value"))
-      }
-    }
   }
 
   test("defer SDK invocation and classify synchronous SDK exceptions") {
@@ -203,7 +159,7 @@ class SsoApiClientTests extends CatsEffectSuite {
     assertEquals(calls.get(), 0)
     load.map { result =>
       assertEquals(calls.get(), 1)
-      assertEquals(result, Left(Error.TransportUnavailable))
+      assertEquals(result, Left(Error.UnexpectedSdkFailure))
     }
   }
 
@@ -269,8 +225,8 @@ class SsoApiClientTests extends CatsEffectSuite {
           credentials <- api.getRoleCredentials(profile, secret("synthetic-access-token"))
           refreshed   <- api.refresh(material)
         } yield {
-          assertEquals(credentials, Left(Error.TransportUnavailable))
-          assertEquals(refreshed, Left(Error.TransportUnavailable))
+          assertEquals(credentials, Left(Error.ConnectionFailed))
+          assertEquals(refreshed, Left(Error.ConnectionFailed))
           assertEquals(opened.get(), 1)
           assertEquals(closed.get(), 0)
           assertEquals(

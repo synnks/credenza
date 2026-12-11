@@ -16,6 +16,8 @@ import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
 import synnks.credenza.config.model.SsoProfile
 import synnks.credenza.model.{ Region, RoleCredentials, Secret }
+import synnks.credenza.model.SsoApiError as Error
+import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure }
 import synnks.credenza.config.sso.SsoApiClient.*
 import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
 
@@ -26,7 +28,7 @@ import scala.concurrent.duration.*
 
 final class SsoApiClient private[sso] (sso: SsoAsyncClient, oidc: SsoOidcAsyncClient) {
   def getRoleCredentials(profile: SsoProfile, token: Secret): IO[Either[Error, RoleCredentials]] =
-    execute {
+    execute(Operation.GetRoleCredentials) {
       sso.getRoleCredentials(
         GetRoleCredentialsRequest
           .builder()
@@ -38,7 +40,7 @@ final class SsoApiClient private[sso] (sso: SsoAsyncClient, oidc: SsoOidcAsyncCl
     }(roleCredentials)
 
   def refresh(material: RefreshMaterial): IO[Either[Error, RefreshedToken]] =
-    execute {
+    execute(Operation.RefreshToken) {
       oidc.createToken(
         CreateTokenRequest
           .builder()
@@ -50,15 +52,18 @@ final class SsoApiClient private[sso] (sso: SsoAsyncClient, oidc: SsoOidcAsyncCl
       )
     }(refreshedToken)
 
-  private def execute[A, B](call: => CompletableFuture[A])(validate: A => Either[Error, B]): IO[Either[Error, B]] =
+  private def execute[A, B](
+    operation: Operation
+  )(call: => CompletableFuture[A])(validate: A => Either[Error, B]): IO[Either[Error, B]] =
     IO.fromCompletableFuture(IO.delay(call)).map(validate).recover {
-      case error: SdkException => Left(SsoSdkErrors.fromSdk(error))
+      case error: SdkException => Left(SsoSdkErrors.fromSdk(error, operation))
       case _: TimeoutException => Left(Error.TimedOut)
     }
 }
 
 object SsoApiClient {
   private[sso] val MaxResponseBytes = 1024 * 1024
+  private val invalidFields         = Error.InvalidResponse(ResponseFailure.InvalidFields)
 
   /** Owns one shared HTTP transport and both service clients, using SDK regional endpoint resolution. */
   def resource(
@@ -117,30 +122,15 @@ object SsoApiClient {
     refreshToken: Option[Secret]
   )
 
-  enum Error {
-    case AuthRequired, InvalidGrant, Throttled, InvalidResponse, TimedOut, TransportUnavailable
-    case RemoteFailure(status: Int)
-
-    def message: String = this match {
-      case AuthRequired          => "The SSO session or client registration must be renewed."
-      case InvalidGrant          => "The SSO refresh grant is invalid; sign in again."
-      case Throttled             => "The SSO service is throttling requests."
-      case InvalidResponse       => "The SSO service returned an invalid response."
-      case RemoteFailure(status) => s"The SSO service returned HTTP $status."
-      case TimedOut              => "The SSO request timed out."
-      case TransportUnavailable  => "Could not reach the SSO service."
-    }
-  }
-
   private def secret(value: String): Either[Error, Secret] =
-    Secret.from(value).toRight(Error.InvalidResponse)
+    Secret.from(value).toRight(invalidFields)
 
   private def roleCredentials(response: GetRoleCredentialsResponse): Either[Error, RoleCredentials] = for {
-    credentials  <- Option(response.roleCredentials()).toRight(Error.InvalidResponse)
+    credentials  <- Option(response.roleCredentials()).toRight(invalidFields)
     accessKey    <- secret(credentials.accessKeyId())
     secretKey    <- secret(credentials.secretAccessKey())
     sessionToken <- secret(credentials.sessionToken())
-    expiration   <- Option(credentials.expiration()).filter(_.longValue > 0L).toRight(Error.InvalidResponse)
+    expiration   <- Option(credentials.expiration()).filter(_.longValue > 0L).toRight(invalidFields)
   } yield RoleCredentials(
     accessKeyId = accessKey,
     secretAccessKey = secretKey,
@@ -150,7 +140,7 @@ object SsoApiClient {
 
   private def refreshedToken(response: CreateTokenResponse): Either[Error, RefreshedToken] = for {
     accessToken  <- secret(response.accessToken())
-    expiresIn    <- Option(response.expiresIn()).filter(_.intValue > 0).toRight(Error.InvalidResponse)
+    expiresIn    <- Option(response.expiresIn()).filter(_.intValue > 0).toRight(invalidFields)
     refreshToken <- Option(response.refreshToken()).traverse(secret)
   } yield RefreshedToken(accessToken, expiresIn.longValue.seconds, refreshToken)
 

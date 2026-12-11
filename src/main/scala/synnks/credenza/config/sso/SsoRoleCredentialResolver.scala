@@ -3,7 +3,7 @@ package synnks.credenza.config.sso
 import cats.data.{ EitherNec, EitherT }
 import cats.effect.{ Clock, IO, Resource }
 import cats.syntax.all.*
-import synnks.credenza.model.{ Region, RoleCredentials }
+import synnks.credenza.model.{ Region, RoleCredentials, SsoApiError }
 import synnks.credenza.model.ConfigNames.ProfileName
 
 import java.time.Instant
@@ -12,7 +12,7 @@ import scala.concurrent.duration.*
 object SsoRoleCredentialResolver {
   enum Error {
     case Source(error: SsoSource.Error)
-    case Api(error: SsoApiClient.Error)
+    case Api(error: SsoApiError)
     case ExpiredCredentials
 
     def message: String = this match {

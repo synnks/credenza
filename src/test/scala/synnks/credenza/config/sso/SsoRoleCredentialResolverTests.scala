@@ -13,7 +13,7 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.model.{ Region, RoleCredentials, ValueError }
+import synnks.credenza.model.{ Region, RoleCredentials, SsoApiError, ValueError }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.config.sso.SsoRoleCredentialResolver.Error
 
@@ -185,22 +185,21 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
 
   test("preserve typed API failures and release the client without exposing remote diagnostics") {
     withSource { location =>
-      List(401 -> SsoApiClient.Error.AuthRequired, 429 -> SsoApiClient.Error.Throttled).traverse_ {
-        (status, expected) =>
-          val failure = SsoException.builder().statusCode(status).message("synthetic-secret").build()
-          for {
-            closed   <- Ref.of[IO, Boolean](false)
-            acquire   = (_: Region) =>
-                          Resource.make(IO(client(_ => CompletableFuture.failedFuture(failure))))(_ => closed.set(true))
-            result   <-
-              SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now))
-            released <- closed.get
-          } yield {
-            assertEquals(errors(result), List(Error.Api(expected)))
-            assertEquals(errors(result).map(_.message), List(expected.message))
-            assert(!result.toString.contains("synthetic-secret"))
-            assert(released)
-          }
+      List(401 -> SsoApiError.AccessTokenRejected, 429 -> SsoApiError.Throttled).traverse_ { (status, expected) =>
+        val failure = SsoException.builder().statusCode(status).message("synthetic-secret").build()
+        for {
+          closed   <- Ref.of[IO, Boolean](false)
+          acquire   = (_: Region) =>
+                        Resource.make(IO(client(_ => CompletableFuture.failedFuture(failure))))(_ => closed.set(true))
+          result   <-
+            SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now))
+          released <- closed.get
+        } yield {
+          assertEquals(errors(result), List(Error.Api(expected)))
+          assertEquals(errors(result).map(_.message), List(expected.message))
+          assert(!result.toString.contains("synthetic-secret"))
+          assert(released)
+        }
       }
     }
   }

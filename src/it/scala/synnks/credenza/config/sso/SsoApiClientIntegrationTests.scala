@@ -12,7 +12,8 @@ import sttp.model.Uri
 import synnks.credenza.config.model.SsoProfile
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.config.sso.SsoApiClient.Error
+import synnks.credenza.model.SsoApiError as Error
+import synnks.credenza.model.SsoApiError.ResponseFailure
 import synnks.credenza.config.sso.HttpsTestTls.{ TransportFailure, Trust }
 import synnks.credenza.config.sso.SsoApiClientIntegrationTests.*
 import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
@@ -98,7 +99,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       for {
         _      <- stub(post(urlPathEqualTo(base.addPath("token").pathToString)).willReturn(okJson(malformed)))
         result <- api.refresh(material)
-      } yield assertEquals(result, Left(Error.InvalidResponse))
+      } yield assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.Malformed)))
     }
   }
 
@@ -156,7 +157,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
           result <- api.refresh(material)
         } yield {
           val error = result.swap.getOrElse(fail("Expected an invalid refresh grant"))
-          assertEquals(error, Error.InvalidGrant)
+          assertEquals(error, Error.RefreshGrantRejected)
           assert(!result.toString.contains("synthetic-secret"))
           assert(!error.message.contains("synthetic-secret"))
         }
@@ -177,7 +178,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
           _      <- stub(post(path).atPriority(1).willReturn(okJson(tokenResponse.noSpaces)))
           next   <- api.refresh(material).timeout(connectionRecoveryTimeout)
         } yield {
-          assertEquals(result, Left(Error.InvalidResponse))
+          assertEquals(result, Left(Error.InvalidResponse(ResponseFailure.TooLarge)))
           assertEquals(success(next).accessToken.value, "synthetic-new-token")
         }
       }
@@ -223,7 +224,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
         cause  <- failure.timeout(observationTimeout)
       } yield {
         val error = result.swap.getOrElse(fail("Expected a TLS failure"))
-        assertEquals(error, Error.TransportUnavailable)
+        assertEquals(error, Error.TlsRejected)
         assertEquals(error.message, "Could not reach the SSO service.")
         assertEquals(cause, TransportFailure.Tls)
       }
