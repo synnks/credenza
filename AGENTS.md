@@ -30,6 +30,10 @@ Read the relevant source package and its mirrored tests before making changes.
 
 ## Testing and Validation
 
+- Default to deterministic tests: use explicit examples for boundaries, regressions and precedence, exhaustive tables for small finite case sets, and controlled effects for lifecycle and concurrency.
+- Use ScalaCheck only for domain invariants over meaningful input variation or state sequences that can expose defects beyond concise examples, with independently specified expectations.
+- Keep deterministic tests in `*Tests.scala` and properties in `*Properties.scala`; add generators only where needed.
+
 Use an sbt runner and a JDK; the build has been verified with JDK 25.
 Scala and sbt versions are pinned in `build.sbt` and `project/build.properties`.
 Native-image validation requires an installed GraalVM JDK selected by `GRAALVM_HOME` or `JAVA_HOME`; report a missing toolchain rather than installing it.

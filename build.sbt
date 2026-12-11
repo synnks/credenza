@@ -10,6 +10,7 @@ val CaffeineVersion        = "3.3.1"
 val CirceVersion           = "0.14.17"
 val Fs2Version             = "3.14.0"
 val MUnitVersion           = "1.3.6"
+val MUnitScalaCheckVersion = "1.3.1"
 val MUnitCatsEffectVersion = "2.2.1"
 val TestcontainersVersion  = "2.0.5"
 val WireMockVersion        = "3.13.2"
@@ -40,6 +41,7 @@ libraryDependencies ++= Seq(
   "com.softwaremill.sttp.model"  %% "core"                 % SttpModelVersion       % "it",
   "com.typesafe"                 %% "ssl-config-core"      % SslConfigVersion       % "it",
   "org.scalameta"                %% "munit"                % MUnitVersion           % "test,it",
+  "org.scalameta"                %% "munit-scalacheck"     % MUnitScalaCheckVersion % "test",
   "org.typelevel"                %% "munit-cats-effect"    % MUnitCatsEffectVersion % "test,it",
   "org.typelevel"                %% "cats-effect-testkit"  % CatsEffectVersion      % "test",
   "org.testcontainers"            % "testcontainers"       % TestcontainersVersion  % "it",
