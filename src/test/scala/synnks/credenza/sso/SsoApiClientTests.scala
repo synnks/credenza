@@ -14,11 +14,12 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
+import synnks.credenza.TestFixtures.{ roleSource, secret, session, valid }
 import synnks.credenza.credentials.RoleRequest
 import synnks.credenza.model.*
 import synnks.credenza.model.SsoApiError as Error
 import synnks.credenza.model.SsoApiError.{ ResponseFailure, SetupFailure }
+import synnks.credenza.model.SsoLogin.RefreshMaterial
 import synnks.credenza.sso.SsoApiClient.RefreshRequest
 
 import java.io.IOException
@@ -36,11 +37,8 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 class SsoApiClientTests extends CatsEffectSuite {
-  private def valid[A](result: Either[ValueError, A]): A = result.fold(error => fail(error.expected), identity)
-  private def secret(value: String): Secret              = Secret.from(value).getOrElse(fail("Expected a synthetic test secret"))
-
-  private val region   = valid(Region.from("eu-central-1"))
-  private val account  = valid(AccountId.from("000011112222"))
+  private val region   = session.region
+  private val account  = roleSource.accountId
   private val roleName = valid(RoleName.from("Admin+ReadOnly"))
   private val material = RefreshMaterial(
     clientId = secret("synthetic-client-id"),

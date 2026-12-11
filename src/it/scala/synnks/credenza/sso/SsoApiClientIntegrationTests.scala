@@ -15,7 +15,7 @@ import synnks.credenza.model.SsoApiError.ResponseFailure
 import synnks.credenza.sso.HttpsTestTls.{ TransportFailure, Trust }
 import synnks.credenza.sso.SsoApiClient.RefreshRequest
 import synnks.credenza.sso.SsoApiClientIntegrationTests.*
-import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
+import synnks.credenza.model.SsoLogin.RefreshMaterial
 
 import java.time.Instant
 import scala.concurrent.duration.*

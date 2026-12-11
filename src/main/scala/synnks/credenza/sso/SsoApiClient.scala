@@ -18,7 +18,7 @@ import synnks.credenza.credentials.RoleRequest
 import synnks.credenza.model.{ AccountId, Region, RoleCredentials, RoleName, Secret }
 import synnks.credenza.model.SsoApiError as Error
 import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
-import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
+import synnks.credenza.model.SsoLogin.RefreshMaterial
 
 import java.io.IOException
 import java.net.URI
