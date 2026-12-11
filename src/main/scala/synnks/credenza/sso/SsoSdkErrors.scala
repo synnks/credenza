@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import io.circe.parser.parse
 import io.netty.channel.ConnectTimeoutException

@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.{ Deferred, IO }
 import cats.syntax.all.*
@@ -34,9 +34,9 @@ class SsoResponseLimitTests extends CatsEffectSuite {
                     .onFinalize(canceled.complete(()).void)
       _        <- withLimited(source) { limited =>
                     for {
-                      result <- limited.compile.drain.attempt
-                      _      <- canceled.get.timeout(3.seconds)
-                    } yield assert(result.swap.toOption.exists(_.isInstanceOf[SsoResponseLimit.Exceeded]))
+                      _ <- interceptIO[SsoResponseLimit.Exceeded](limited.compile.drain)
+                      _ <- canceled.get.timeout(3.seconds)
+                    } yield ()
                   }
     } yield ()
   }
@@ -44,9 +44,7 @@ class SsoResponseLimitTests extends CatsEffectSuite {
   test("measure bytes rather than decoded characters, including the first chunk") {
     val multibyte = ("é" * (SsoApiClient.MaxResponseBytes / 2 + 1)).getBytes(StandardCharsets.UTF_8)
     withLimited(Stream.emit(ByteBuffer.wrap(multibyte))) { limited =>
-      limited.compile.drain.attempt.map(result =>
-        assert(result.swap.toOption.exists(_.isInstanceOf[SsoResponseLimit.Exceeded]))
-      )
+      interceptIO[SsoResponseLimit.Exceeded](limited.compile.drain).void
     }
   }
 

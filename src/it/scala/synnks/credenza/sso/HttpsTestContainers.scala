@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.{ IO, Resource }
 import org.testcontainers.containers.GenericContainer
@@ -6,7 +6,7 @@ import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
 import sttp.model.Uri
-import synnks.credenza.config.sso.HttpsTestCertificates.Identity
+import synnks.credenza.sso.HttpsTestCertificates.Identity
 
 import scala.concurrent.duration.*
 import scala.jdk.DurationConverters.*

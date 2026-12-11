@@ -39,6 +39,7 @@ libraryDependencies ++= Seq(
   "com.typesafe"                %% "ssl-config-core"      % SslConfigVersion       % "it",
   "org.scalameta"               %% "munit"                % MUnitVersion           % "test,it",
   "org.typelevel"               %% "munit-cats-effect"    % MUnitCatsEffectVersion % "test,it",
+  "org.typelevel"               %% "cats-effect-testkit"  % CatsEffectVersion      % "test",
   "org.testcontainers"           % "testcontainers"       % TestcontainersVersion  % "it",
   "org.wiremock"                 % "wiremock-standalone"  % WireMockVersion        % "it",
   "org.slf4j"                    % "slf4j-simple"         % Slf4jVersion           % "it"

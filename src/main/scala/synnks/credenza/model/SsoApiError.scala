@@ -40,4 +40,8 @@ object SsoApiError {
     case TooLarge, Malformed, InvalidFields
   }
 
+  enum SetupFailure(val message: String) {
+    case InvalidConfiguration extends SetupFailure("The SSO client configuration is invalid.")
+    case InitializationFailed extends SetupFailure("The SSO clients could not be initialized.")
+  }
 }

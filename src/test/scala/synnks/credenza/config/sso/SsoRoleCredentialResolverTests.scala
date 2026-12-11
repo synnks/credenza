@@ -1,26 +1,18 @@
 package synnks.credenza.config.sso
 
 import cats.data.EitherNec
-import cats.effect.{ IO, Ref, Resource }
+import cats.effect.{ Deferred, IO, Ref, Resource }
 import cats.syntax.all.*
 import munit.CatsEffectSuite
-import software.amazon.awssdk.services.sso.SsoAsyncClient
-import software.amazon.awssdk.services.sso.model.{
-  GetRoleCredentialsRequest,
-  GetRoleCredentialsResponse,
-  RoleCredentials as SdkRoleCredentials,
-  SsoException
-}
-import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
-import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.model.{ Region, RoleCredentials, SsoApiError, ValueError }
+import synnks.credenza.credentials.RoleRequest
+import synnks.credenza.model.{ Region, RoleCredentials, Secret, SsoApiError, ValueError }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.model.SsoApiError.SetupFailure
 import synnks.credenza.config.sso.SsoRoleCredentialResolver.Error
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{ Files, Path }
 import java.time.Instant
-import java.util.concurrent.{ CompletableFuture, CountDownLatch, TimeUnit }
 import scala.concurrent.duration.*
 import scala.io.Source
 import scala.jdk.CollectionConverters.*
@@ -36,39 +28,15 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
   private val config      = Using.resource(Source.fromResource("aws-config"))(_.mkString)
   private val token       = Using.resource(Source.fromResource("sso-token.json"))(_.mkString)
 
-  private def response(expiresAt: Instant = expiration): GetRoleCredentialsResponse =
-    GetRoleCredentialsResponse
-      .builder()
-      .roleCredentials(
-        SdkRoleCredentials
-          .builder()
-          .accessKeyId("synthetic-key-id")
-          .secretAccessKey("synthetic-secret-key")
-          .sessionToken("synthetic-session-token")
-          .expiration(expiresAt.toEpochMilli)
-          .build()
-      )
-      .build()
+  private def credentials(expiresAt: Instant = expiration): RoleCredentials =
+    RoleCredentials(
+      accessKeyId = Secret.from("synthetic-key-id").get,
+      secretAccessKey = Secret.from("synthetic-secret-key").get,
+      sessionToken = Secret.from("synthetic-session-token").get,
+      expiration = expiresAt
+    )
 
-  private def client(
-    getRole: GetRoleCredentialsRequest => CompletableFuture[GetRoleCredentialsResponse] = _ =>
-      CompletableFuture.completedFuture(response())
-  ): SsoApiClient = new SsoApiClient(
-    new SsoAsyncClient     {
-      override def serviceName(): String               = "sso"
-      override def close(): Unit                       = ()
-      override def getRoleCredentials(
-        request: GetRoleCredentialsRequest
-      ): CompletableFuture[GetRoleCredentialsResponse] =
-        getRole(request)
-    },
-    new SsoOidcAsyncClient {
-      override def serviceName(): String                                                            = "ssooidc"
-      override def close(): Unit                                                                    = ()
-      override def createToken(request: CreateTokenRequest): CompletableFuture[CreateTokenResponse] =
-        fail("Resolution must not refresh the SSO token")
-    }
-  )
+  private def acquired(request: RoleRequest): Either[SetupFailure, RoleRequest] = Right(request)
 
   private def withSource[A](use: SsoSource.Locations => IO[A]): IO[A] =
     Resource
@@ -95,25 +63,26 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
   private def errors(result: EitherNec[Error, RoleCredentials]): List[Error] =
     result.swap.toOption.getOrElse(fail("Expected resolution errors")).toNonEmptyList.toList
 
-  private def unusedClient: Region => Resource[IO, SsoApiClient] =
+  private def unusedClient: RoleRequest.ForRegion =
     _ => Resource.eval(IO(fail("Invalid sources must not acquire an API client")))
 
   test("resolve the selected source through its SSO region and retain actual credential expiry") {
     withSource { location =>
       for {
-        events   <- Ref.of[IO, List[String]](Nil)
-        api       = client { request =>
-                      assertEquals(request.accountId(), "000011112222")
-                      assertEquals(request.roleName(), "DeveloperAccess")
-                      assertEquals(request.accessToken(), "synthetic-access-token")
-                      CompletableFuture.completedFuture(response())
-                    }
-        acquire   = (region: Region) =>
-                      Resource.make(
-                        events.update(_ :+ s"open:${region.value}").as(api)
-                      )(_ => events.update(_ :+ "close"))
-        result   <- SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now))
-        recorded <- events.get
+        events          <- Ref.of[IO, List[String]](Nil)
+        api: RoleRequest = (account, role, accessToken) =>
+                             IO {
+                               assertEquals(account.value, "000011112222")
+                               assertEquals(role.value, "DeveloperAccess")
+                               assertEquals(accessToken.value, "synthetic-access-token")
+                               Right(credentials())
+                             }
+        acquire          = (region: Region) =>
+                             Resource.make(
+                               events.update(_ :+ s"open:${region.value}").as(acquired(api))
+                             )(_ => events.update(_ :+ "close"))
+        result          <- SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now))
+        recorded        <- events.get
       } yield {
         val credentials = result.toOption.getOrElse(fail("Expected role credentials"))
         assertEquals(credentials.accessKeyId.value, "synthetic-key-id")
@@ -169,7 +138,7 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
       for {
         clock    <- Ref.of[IO, Instant](now)
         closed   <- Ref.of[IO, Boolean](false)
-        api       = client(_ => fail("An expired access token must not be sent"))
+        api       = acquired((_, _, _) => IO(fail("An expired access token must not be sent")))
         acquire   = (_: Region) =>
                       Resource.make(
                         clock.set(Instant.parse("2030-05-01T12:00:00Z")).as(api)
@@ -183,21 +152,19 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
     }
   }
 
-  test("preserve typed API failures and release the client without exposing remote diagnostics") {
+  test("preserve typed API failures and release the client") {
     withSource { location =>
-      List(401 -> SsoApiError.AccessTokenRejected, 429 -> SsoApiError.Throttled).traverse_ { (status, expected) =>
-        val failure = SsoException.builder().statusCode(status).message("synthetic-secret").build()
+      List(SsoApiError.AccessTokenRejected, SsoApiError.Throttled).traverse_ { expected =>
         for {
           closed   <- Ref.of[IO, Boolean](false)
-          acquire   = (_: Region) =>
-                        Resource.make(IO(client(_ => CompletableFuture.failedFuture(failure))))(_ => closed.set(true))
+          acquire   =
+            (_: Region) => Resource.make(IO.pure(acquired((_, _, _) => IO.pure(Left(expected)))))(_ => closed.set(true))
           result   <-
             SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now))
           released <- closed.get
         } yield {
           assertEquals(errors(result), List(Error.Api(expected)))
           assertEquals(errors(result).map(_.message), List(expected.message))
-          assert(!result.toString.contains("synthetic-secret"))
           assert(released)
         }
       }
@@ -210,7 +177,7 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
         SsoRoleCredentialResolver
           .resolveSource(
             SsoSource.load(location, name, now),
-            _ => Resource.pure(client(_ => CompletableFuture.completedFuture(response(expiresAt)))),
+            _ => Resource.pure(acquired((_, _, _) => IO.pure(Right(credentials(expiresAt))))),
             IO.pure(now)
           )
           .map(result => assertEquals(errors(result), List(Error.ExpiredCredentials)))
@@ -225,7 +192,7 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
         clock   = reads.getAndUpdate(_ + 1).map(index => if (index == 0) now else expiration)
         result <- SsoRoleCredentialResolver.resolveSource(
                     SsoSource.load(location, name, now),
-                    _ => Resource.pure(client()),
+                    _ => Resource.pure(acquired((_, _, _) => IO.pure(Right(credentials())))),
                     clock
                   )
       } yield assertEquals(errors(result), List(Error.ExpiredCredentials))
@@ -236,33 +203,39 @@ class SsoRoleCredentialResolverTests extends CatsEffectSuite {
     withSource { location =>
       for {
         clock  <- Ref.of[IO, Instant](now)
-        acquire = (_: Region) => Resource.make(IO(client()))(_ => clock.set(expiration))
+        acquire =
+          (_: Region) =>
+            Resource.make(IO.pure(acquired((_, _, _) => IO.pure(Right(credentials())))))(_ => clock.set(expiration))
         result <- SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, clock.get)
       } yield assertEquals(errors(result), List(Error.ExpiredCredentials))
     }
   }
 
-  test("cancellation reaches the SDK request and releases the client") {
+  test("cancellation reaches the role request and releases the client") {
     withSource { location =>
-      val started = new CountDownLatch(1)
-      val pending = new CompletableFuture[GetRoleCredentialsResponse]
       for {
-        closed <- Ref.of[IO, Boolean](false)
-        acquire = (_: Region) => Resource.make(IO(client { _ => started.countDown(); pending }))(_ => closed.set(true))
-        _      <-
+        started  <- Deferred[IO, Unit]
+        canceled <- Ref.of[IO, Boolean](false)
+        closed   <- Ref.of[IO, Boolean](false)
+        api       = acquired((_, _, _) =>
+                      (started.complete(()) *> IO.never[Either[SsoApiError, RoleCredentials]]).onCancel(canceled.set(true))
+                    )
+        acquire   = (_: Region) => Resource.make(IO.pure(api))(_ => closed.set(true))
+        _        <-
           Resource
             .make(
               SsoRoleCredentialResolver.resolveSource(SsoSource.load(location, name, now), acquire, IO.pure(now)).start
             )(_.cancel)
             .use { fiber =>
               for {
-                _        <- IO.blocking(assert(started.await(3, TimeUnit.SECONDS), "SDK request did not start"))
+                _        <- started.get.timeout(3.seconds)
                 _        <- fiber.cancel.timeout(3.seconds)
                 outcome  <- fiber.join
+                stopped  <- canceled.get
                 released <- closed.get
               } yield {
                 assert(outcome.isCanceled)
-                assert(pending.isCancelled)
+                assert(stopped)
                 assert(released)
               }
             }

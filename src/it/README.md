@@ -35,12 +35,12 @@ The synthetic certificates cover `localhost` and `127.0.0.1`, so use a local Doc
 
 ## Independent SSO HTTPS Suite
 
-[`SsoApiClientIntegrationTests`](scala/synnks/credenza/config/sso/SsoApiClientIntegrationTests.scala) runs the SDK-backed SSO/OIDC clients with the Netty HTTP transport against WireMock.
+[`SsoApiClientIntegrationTests`](scala/synnks/credenza/sso/SsoApiClientIntegrationTests.scala) runs the SDK-backed SSO/OIDC clients with the Netty HTTP transport against WireMock.
 It uses WireMock's Java DSL to stub responses and verify request methods, paths, query parameters, unsigned headers, and JSON bodies.
 The integration cases cover successful HTTPS responses, service-error redaction, malformed JSON, transport timeouts, response-size limits, cancellation, and certificate/hostname rejection.
 The unit suite covers the remaining decoding and error-classification combinations.
 
-[`HttpsTestContainers`](scala/synnks/credenza/config/sso/HttpsTestContainers.scala) pins the WireMock image and manages the fixture lifetime through Cats Effect `Resource`:
+[`HttpsTestContainers`](scala/synnks/credenza/sso/HttpsTestContainers.scala) pins the WireMock image and manages the fixture lifetime through Cats Effect `Resource`:
 
 - Each suite gets fresh valid-host and wrong-host containers, with host and mapped ports supplied by Testcontainers.
 - Prebuilt synthetic PKCS12 stores are copied into the containers.
@@ -52,10 +52,10 @@ Missing Docker or failed fixture startup fails the suite.
 ## Certificates
 
 The [PEM fixtures](resources/tls) are synthetic.
-[`HttpsTestCertificates`](scala/synnks/credenza/config/sso/HttpsTestCertificates.scala) reads the CA certificate and prebuilt server keystores with FS2, supplying PKCS12 data as immutable byte chunks.
+[`HttpsTestCertificates`](scala/synnks/credenza/sso/HttpsTestCertificates.scala) reads the CA certificate and prebuilt server keystores with FS2, supplying PKCS12 data as immutable byte chunks.
 Fixture endpoints use Scala URI values, converted to Java URIs at the SDK boundary.
-[`HttpsTestConnection`](scala/synnks/credenza/config/sso/HttpsTestConnection.scala) holds the immutable connection data.
-[`HttpsTestTls`](scala/synnks/credenza/config/sso/HttpsTestTls.scala) uses Scala SSL Config's PEM keystore builder for CA trust and adapts its result to the SDK's JDK trust managers.
+[`HttpsTestConnection`](scala/synnks/credenza/sso/HttpsTestConnection.scala) holds the immutable connection data.
+[`HttpsTestTls`](scala/synnks/credenza/sso/HttpsTestTls.scala) uses Scala SSL Config's PEM keystore builder for CA trust and adapts its result to the SDK's JDK trust managers.
 It supplies a resource-managed SSO client and typed transport-failure observation to the suite.
 `valid.pem` covers `127.0.0.1` and `localhost`; `wrong-host.pem` covers `wrong.example.invalid`.
 The server private key is intentionally public test data; the CA signing key is not committed.

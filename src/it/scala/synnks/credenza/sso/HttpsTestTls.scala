@@ -1,20 +1,20 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.{ Deferred, IO, Resource }
 import cats.effect.std.Dispatcher
 import cats.syntax.all.*
 import com.typesafe.sslconfig.ssl.StringBasedKeyStoreBuilder
 import io.netty.handler.ssl.SslProvider
+import munit.Assertions
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient
-import sttp.model.Uri
-import synnks.credenza.model.Region
+import synnks.credenza.model.SsoApiError.SetupFailure
 
 import java.util.concurrent.CompletableFuture
 import javax.net.ssl.{ SSLException, TrustManager, TrustManagerFactory }
 import scala.concurrent.duration.FiniteDuration
 
-private[sso] object HttpsTestTls {
+private[sso] object HttpsTestTls extends Assertions {
   enum Trust {
     case TestCa, System
   }
@@ -23,27 +23,27 @@ private[sso] object HttpsTestTls {
     case Tls, Other
   }
 
-  def client(
+  def client[A](
     connection: HttpsTestConnection,
-    region: Region,
-    base: Uri,
     timeout: FiniteDuration,
     trust: Trust = Trust.TestCa
-  ): Resource[IO, (SsoApiClient, IO[TransportFailure])] =
+  )(
+    acquire: SsoApiClient.Connection => Resource[IO, Either[SetupFailure, A]]
+  ): Resource[IO, (A, IO[TransportFailure])] =
     for {
       failure    <- Resource.eval(Deferred[IO, TransportFailure])
       dispatcher <- Dispatcher.sequential[IO]
-      api        <- SsoApiClient.resourceWithTransport(
-                      region,
-                      http(
-                        connection.caPem,
-                        trust,
-                        error => dispatcher.unsafeRunAndForget(failure.complete(transportFailure(error)).void)
-                      ),
-                      timeout,
-                      Some(base.toJavaUri),
-                      Some(base.toJavaUri)
-                    )
+      shared     <- SsoApiClient
+                      .connectionWithTransport(
+                        http(
+                          connection.caPem,
+                          trust,
+                          error => dispatcher.unsafeRunAndForget(failure.complete(transportFailure(error)).void)
+                        ),
+                        timeout
+                      )
+                      .evalMap(result => IO(result.fold(error => fail(error.message), identity)))
+      api        <- acquire(shared).evalMap(result => IO(result.fold(error => fail(error.message), identity)))
     } yield (api, failure.get)
 
   private def http(caPem: String, trust: Trust, onFailure: Throwable => Unit): Resource[IO, SdkAsyncHttpClient] =

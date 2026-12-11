@@ -1,4 +1,4 @@
-package synnks.credenza.config.sso
+package synnks.credenza.sso
 
 import cats.effect.{ IO, Resource }
 import cats.effect.std.Dispatcher

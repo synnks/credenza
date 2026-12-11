@@ -17,7 +17,7 @@ final case class SsoCachedToken private[config] (
 }
 
 object SsoCachedToken {
-  final case class RefreshMaterial private[config] (
+  final case class RefreshMaterial private[credenza] (
     clientId: Secret,
     clientSecret: Secret,
     refreshToken: Secret,
