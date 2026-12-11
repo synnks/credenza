@@ -10,6 +10,8 @@ final case class CredentialFailure(profile: ProfileName, session: Option[Session
     )
     s"$source: ${error.message}"
   }
+
+  def recovery: CredentialRecovery = CredentialRecovery.from(error)
 }
 
 object CredentialFailure {
