@@ -15,9 +15,9 @@ import software.amazon.awssdk.services.sso.model.{ GetRoleCredentialsRequest, Ge
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
 import synnks.credenza.config.model.SsoProfile
-import synnks.credenza.model.Region
+import synnks.credenza.model.{ Region, RoleCredentials, Secret }
 import synnks.credenza.config.sso.SsoApiClient.*
-import synnks.credenza.config.sso.SsoCachedToken.{ RefreshMaterial, Secret }
+import synnks.credenza.config.sso.SsoCachedToken.RefreshMaterial
 
 import java.net.URI
 import java.time.Instant
@@ -111,22 +111,11 @@ object SsoApiClient {
                        })
     } yield new SsoApiClient(sso, oidc)
 
-  final case class RoleCredentials private[sso] (
-    accessKeyId: Secret,
-    secretAccessKey: Secret,
-    sessionToken: Secret,
-    expiration: Instant
-  ) {
-    override def toString: String = "RoleCredentials(<redacted>)"
-  }
-
   final case class RefreshedToken private[sso] (
     accessToken: Secret,
     expiresIn: FiniteDuration,
     refreshToken: Option[Secret]
-  ) {
-    override def toString: String = "RefreshedToken(<redacted>)"
-  }
+  )
 
   enum Error {
     case AuthRequired, InvalidGrant, Throttled, InvalidResponse, TimedOut, TransportUnavailable
@@ -144,7 +133,7 @@ object SsoApiClient {
   }
 
   private def secret(value: String): Either[Error, Secret] =
-    Option(value).flatMap(Secret.from).toRight(Error.InvalidResponse)
+    Secret.from(value).toRight(Error.InvalidResponse)
 
   private def roleCredentials(response: GetRoleCredentialsResponse): Either[Error, RoleCredentials] = for {
     credentials  <- Option(response.roleCredentials()).toRight(Error.InvalidResponse)
@@ -152,7 +141,12 @@ object SsoApiClient {
     secretKey    <- secret(credentials.secretAccessKey())
     sessionToken <- secret(credentials.sessionToken())
     expiration   <- Option(credentials.expiration()).filter(_.longValue > 0L).toRight(Error.InvalidResponse)
-  } yield RoleCredentials(accessKey, secretKey, sessionToken, Instant.ofEpochMilli(expiration.longValue))
+  } yield RoleCredentials(
+    accessKeyId = accessKey,
+    secretAccessKey = secretKey,
+    sessionToken = sessionToken,
+    expiration = Instant.ofEpochMilli(expiration.longValue)
+  )
 
   private def refreshedToken(response: CreateTokenResponse): Either[Error, RefreshedToken] = for {
     accessToken  <- secret(response.accessToken())

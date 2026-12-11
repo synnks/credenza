@@ -75,7 +75,7 @@ class SsoTokenDecoderTests extends FunSuite {
   test("reject metadata from another session even when the start URL matches") {
     val other    = session.copy(region = valid(Region.from("us-east-1")))
     assertEquals(errors(SsoTokenDecoder.decode(fixture, other)), List(SsoTokenError.SessionMismatch))
-    val wrongUrl = withFields(_.add("startUrl", Json.fromString("https://other.awsapps.com/start")))
+    val wrongUrl = withFields(_.add("startUrl", Json.fromString("https://Example.awsapps.com/start")))
     assertEquals(errors(SsoTokenDecoder.decode(wrongUrl, session)), List(SsoTokenError.SessionMismatch))
   }
 
