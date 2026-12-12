@@ -64,12 +64,19 @@ libraryDependencies ++= Seq(
 dependencyOverrides += "org.jsoup" % "jsoup" % JsoupVersion
 
 lazy val root = rootProject
+  .enablePlugins(NativeImagePlugin)
   .configs(It)
   .settings(inConfig(It)(Defaults.testSettings ++ JUnitXmlReportPlugin.autoImport.testReportSettings))
   .settings(ScalafmtPlugin.scalafmtConfigSettings(It))
   .settings(
-    name            := "credenza",
-    integrationTest := Def.uncached { (It / testFull).value; () },
+    name                 := "credenza",
+    integrationTest      := Def.uncached { (It / testFull).value; () },
+    Compile / mainClass  := Some("synnks.credenza.CredenzaApp"),
+    NativeImage / target := (Compile / target).value / "native",
+    nativeImageInstalled := true,
+    nativeImageReady     := (() => ()),
+    // The plugin adds Scala 2.12 substitutions that Credenza does not need.
+    excludeDependencies += ExclusionRule("org.scalameta", "svm-subs"),
     It / extraTestDigests ++= Def.uncached {
       (It / resources).value.sortBy(_.getPath).flatMap { file =>
         Seq(

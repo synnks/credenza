@@ -1,0 +1,21 @@
+{
+  "resources": [
+    { "glob": "reference.conf" }
+  ],
+  "reflection": [
+    {
+      "condition": { "typeReached": "com.github.benmanes.caffeine.cache.LocalCacheFactory" },
+      "type": "com.github.benmanes.caffeine.cache.SSMS",
+      "fields": [
+        { "name": "FACTORY" }
+      ]
+    },
+    {
+      "condition": { "typeReached": "com.github.benmanes.caffeine.cache.SSMS" },
+      "type": "com.github.benmanes.caffeine.cache.PSMW",
+      "methods": [
+        { "name": "<init>", "parameterTypes": [] }
+      ]
+    }
+  ]
+}

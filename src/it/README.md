@@ -2,7 +2,6 @@
 
 These tests exercise the SSO HTTP client over verified HTTPS in the separate JVM sbt `It` configuration.
 They use synthetic data and do not require AWS credentials.
-For general build commands, see [AGENTS.md](../../AGENTS.md#testing-and-validation).
 
 ## Running the Suites
 
