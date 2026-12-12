@@ -70,3 +70,7 @@ Any process that can reach the socket can request credentials for any AWS profil
   If a crash leaves a socket file behind, confirm no broker is using it before removing the file and restarting `serve`.
 - **Wrong account or role.** Check the profile name passed to `credential-process` and its account and role settings in the config used by `serve`.
   If you run multiple brokers, check which socket the tool is using.
+
+## License
+
+[Apache 2.0](LICENSE)
