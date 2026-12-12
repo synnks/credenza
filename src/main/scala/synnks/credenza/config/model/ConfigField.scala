@@ -16,6 +16,10 @@ object ConfigField {
   case object SsoStartUrl  extends Field[StartUrl]("sso_start_url", StartUrl.from)
   case object SsoRegion    extends Field[DomainRegion]("sso_region", DomainRegion.from)
 
+  case object CredenzaSsoSession extends Field[SessionName]("credenza_sso_session", SessionName.from)
+  case object CredenzaAccountId  extends Field[AccountId]("credenza_sso_account_id", AccountId.from)
+  case object CredenzaRoleName   extends Field[RoleName]("credenza_sso_role_name", RoleName.from)
+
   case object AccessKeyId          extends ConfigField("aws_access_key_id")
   case object SecretAccessKey      extends ConfigField("aws_secret_access_key")
   case object SessionToken         extends ConfigField("aws_session_token")

@@ -23,7 +23,7 @@ enum AwsConfigError {
     case InvalidSetting(section, setting, reason) =>
       s"Invalid '${setting.key}' in ${section.label}: expected ${reason.expected}."
     case UnsupportedProfile(profile, setting)     =>
-      s"AWS profile '${profile.value}' uses unsupported setting '${setting.key}'; use a named SSO session without other credential providers."
+      s"AWS profile '${profile.value}' uses unsupported setting '${setting.key}'; use standard SSO fields or Credenza role fields, without competing credential providers."
   }
 }
 
