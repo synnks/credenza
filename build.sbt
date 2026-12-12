@@ -8,6 +8,8 @@ val CatsCoreVersion        = "2.13.0"
 val CatsEffectVersion      = "3.7.1"
 val CaffeineVersion        = "3.3.1"
 val CirceVersion           = "0.14.17"
+val PureConfigVersion      = "0.17.12"
+val DeclineVersion         = "2.6.1"
 val Fs2Version             = "3.14.0"
 val MUnitVersion           = "1.3.6"
 val MUnitScalaCheckVersion = "1.3.1"
@@ -27,6 +29,9 @@ lazy val It              = config("it").extend(Runtime)
 lazy val integrationTest = taskKey[Unit]("Run all JVM integration tests with managed fixtures")
 
 libraryDependencies ++= Seq(
+  "com.github.pureconfig" %% "pureconfig-cats-effect"    % PureConfigVersion,
+  "com.github.pureconfig" %% "pureconfig-generic-scala3" % PureConfigVersion,
+
   "software.amazon.awssdk"        % "profiles"             % AwsSdkVersion,
   ("software.amazon.awssdk"       % "sso"                  % AwsSdkVersion).exclude("software.amazon.awssdk", "apache5-client"),
   ("software.amazon.awssdk"       % "ssooidc"              % AwsSdkVersion).exclude("software.amazon.awssdk", "apache5-client"),
@@ -35,9 +40,10 @@ libraryDependencies ++= Seq(
   "org.typelevel"                %% "cats-effect"          % CatsEffectVersion,
   "com.github.ben-manes.caffeine" % "caffeine"             % CaffeineVersion,
   "io.circe"                     %% "circe-parser"         % CirceVersion,
+  "com.monovore"                 %% "decline"              % DeclineVersion,
   "co.fs2"                       %% "fs2-reactive-streams" % Fs2Version,
   "org.slf4j"                     % "slf4j-api"            % Slf4jVersion,
-  "co.fs2"                       %% "fs2-io"               % Fs2Version             % "it",
+  "co.fs2"                       %% "fs2-io"               % Fs2Version,
   "com.softwaremill.sttp.model"  %% "core"                 % SttpModelVersion       % "it",
   "com.typesafe"                 %% "ssl-config-core"      % SslConfigVersion       % "it",
   "org.scalameta"                %% "munit"                % MUnitVersion           % "test,it",
