@@ -1,60 +1,22 @@
 # Credenza
 
-[`README.md`](README.md) describes the project and its architecture.
-Read the relevant source package and its mirrored tests before making changes.
+The [README](README.md) describes the user-facing contract. Update it and the affected tests when that contract changes. Use Mermaid for diagrams.
 
-## Functional Design
+## Invariants
 
-- Keep AWS SDK parsing and Java collection conversion in `config/reader/`; decoders operate on immutable section data.
-- Keep shared validated values in `model/`, host configuration and login storage in `awscli/`, and SDK transport in `sso/`.
-- Keep application contracts, resolution, and pure cache/recovery policy in `credentials/`; implement caching in `cache/` and compose resources in `CredentialResolution`.
-- Translate infrastructure exceptions at their adapter boundary; accumulate independent validation errors inside a single operation failure.
-- Protect sensitive leaf values and raw inputs in diagnostic representations; avoid redundant aggregate redaction.
-- Bind configuration keys to their value types through `Field[A]`, and construct domain values through their validated constructors.
-- Compose independent validation with Cats; use sequential validation when a lookup depends on a decoded value.
-- Keep provider-support policy in the SSO decoders, separate from configuration-key metadata.
-- Use synthetic configuration fixtures. Keep credential values and raw configuration text out of errors, logs, and diagnostic representations.
+- A request carries a profile name; the AWS config of `serve` determines the account and role. SSO login material stays inside the broker.
+- Recheck expiry just before `credential-process` writes JSON: a credential can expire in transit. Expired replies fail with empty stdout.
+- Unlink a socket only if it still matches the identity captured after binding. Leave the path alone when ownership is uncertain so cleanup cannot remove another broker's socket.
+- Share credential loads by resolved role source. A client timeout must not cancel a load that other requests can still use.
+- Use synthetic fixtures and keep credentials and raw AWS configuration out of diagnostics.
 
-## Build and Code Style
+## Ownership
 
-- Keep the build as a single sbt project. Add dependencies and abstractions when the current work needs them.
-- Target Scala/JVM with GraalVM Native Image for standalone distribution.
-- Put project settings in `build.sbt` and sbt plugins in `project/plugins.sbt`.
-- Use Scalafmt for both source and build files; follow the surrounding code for conventions the formatter does not cover.
-- Keep supporting type aliases in the companion object of their owning type.
-- Use algebraic data types and pattern matching instead of `isInstanceOf` checks or casts; use typed exception assertions in tests.
-- Keep the top-level README focused on project purpose, architectural responsibilities, and supported behavior rather than implementation details or technology inventories; keep contributor guidance in `AGENTS.md`.
-- Use Mermaid for diagrams in documentation.
-- Document current behavior and usage in READMEs; keep roadmap notes and change history out.
-- Keep documentation edits focused and use semantic lines rather than fixed-width wrapping.
+- `config/reader` adapts AWS SDK profiles to immutable data. The decoders decide which profile settings are supported and construct validated domain values.
+- `awscli` owns host configuration and login-cache access; `sso` owns AWS transport. Translate infrastructure failures at those boundaries.
+- `credentials` owns resolution and cache policy; `cache` implements caching. `CredentialResolution` wires those resources together.
 
-## Testing and Validation
+## Verification
 
-- Default to deterministic tests: use explicit examples for boundaries, regressions and precedence, exhaustive tables for small finite case sets, and controlled effects for lifecycle and concurrency.
-- Use ScalaCheck only for domain invariants over meaningful input variation or state sequences that can expose defects beyond concise examples, with independently specified expectations.
-- Keep deterministic tests in `*Tests.scala` and properties in `*Properties.scala`; add generators only where needed.
-
-Use an sbt runner and a JDK; the build has been verified with JDK 25.
-Scala and sbt versions are pinned in `build.sbt` and `project/build.properties`.
-Native-image validation requires an installed GraalVM JDK selected by `GRAALVM_HOME` or `JAVA_HOME`; report a missing toolchain rather than installing it.
-
-Start with the smallest affected test suite during development.
-- Compile with `sbt compile`.
-- Use `sbt test` for incremental testing: sbt 2 runs suites that are new, previously failed, or affected by changes.
-- Format source and build files with `sbt --server --batch "; scalafmtSbt; scalafmtAll"`.
-
-Before opening a PR with code or build changes, run:
-
-```sh
-sbt --server --batch "; scalafmtSbtCheck; scalafmtCheckAll; compile; testFull"
-```
-
-`testFull` runs the complete suite without reusing cached test results.
-For HTTP/TLS changes, also run `sbt --server --batch integrationTest` as described in `src/it/README.md`.
-For documentation-only changes, check links and run `git diff --check`.
-Review the diff and report which checks ran.
-
-## Agent Configuration
-
-- Shared agent configuration belongs in `AGENTS.md` and `.agents/`.
-- Vendor-specific configuration such as `.claude/`, `.cursor/`, and `.opencode/` stays local and gitignored.
+- [CI](.github/workflows/ci.yml) defines the PR checks. The [integration test guide](src/it/README.md) covers running HTTP/TLS tests locally.
+- Build the standalone executable with `sbt nativeImage`, using an installed GraalVM JDK selected by `GRAALVM_HOME` or `JAVA_HOME`.
