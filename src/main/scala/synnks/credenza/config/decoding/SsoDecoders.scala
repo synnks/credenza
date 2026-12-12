@@ -1,27 +1,43 @@
 package synnks.credenza.config.decoding
 
-import cats.data.{ Kleisli, Validated }
+import cats.data.{ Kleisli, NonEmptyList, Validated }
 import cats.syntax.all.*
 import synnks.credenza.config.model.*
+import synnks.credenza.config.model.ConfigField.Field
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 private[config] object SsoDecoders {
   import SectionDecoder.*
 
-  def profile(name: ProfileName, resolveSession: SessionName => Validation[SsoSession]): Decoder[SsoProfile] = {
-    val session = required(ConfigField.SsoSession).mapF(_.andThen(resolveSession))
-    val decoded = (
-      session,
-      required(ConfigField.SsoAccountId),
-      required(ConfigField.SsoRoleName),
-      optional(ConfigField.Region)
-    ).mapN(SsoProfile(name, _, _, _, _))
-
-    Kleisli { input =>
-      validateProvider(name, input).andThen(_ => decoded.run(input))
-    }
+  final private case class RoleFields(
+    session: Field[SessionName],
+    accountId: Field[AccountId],
+    roleName: Field[RoleName]
+  ) {
+    val all: NonEmptyList[ConfigField] = NonEmptyList.of(session, accountId, roleName)
   }
+
+  private val awsFields      = RoleFields(ConfigField.SsoSession, ConfigField.SsoAccountId, ConfigField.SsoRoleName)
+  private val credenzaFields =
+    RoleFields(ConfigField.CredenzaSsoSession, ConfigField.CredenzaAccountId, ConfigField.CredenzaRoleName)
+
+  def profile(name: ProfileName, resolveSession: SessionName => Validation[SsoSession]): Decoder[SsoProfile] =
+    Kleisli { input =>
+      val (fields, incompatible) =
+        if (credenzaFields.all.exists(field => input.properties.contains(field.key)))
+          (credenzaFields, incompatibleCredenzaFields)
+        else (awsFields, incompatibleAwsFields)
+
+      validateProvider(name, input, incompatible).andThen { _ =>
+        (
+          required(fields.session).mapF(_.andThen(resolveSession)),
+          required(fields.accountId),
+          required(fields.roleName),
+          optional(ConfigField.Region)
+        ).mapN(SsoProfile(name, _, _, _, _)).run(input)
+      }
+    }
 
   def session(name: SessionName): Decoder[SsoSession] =
     (
@@ -29,7 +45,7 @@ private[config] object SsoDecoders {
       required(ConfigField.SsoRegion)
     ).mapN(SsoSession(name, _, _))
 
-  private val incompatibleProfileFields = List(
+  private val incompatibleAwsFields = NonEmptyList.of[ConfigField](
     // SSO settings belong to the referenced session for this provider.
     ConfigField.SsoStartUrl,
     ConfigField.SsoRegion,
@@ -46,8 +62,16 @@ private[config] object SsoDecoders {
     ConfigField.LoginSession
   )
 
-  private def validateProvider(name: ProfileName, input: Input): Validation[Unit] =
-    incompatibleProfileFields.traverse_ { field =>
+  // The tool runs credential_process; Credenza resolves only the configured SSO role.
+  private val incompatibleCredenzaFields =
+    awsFields.all.prependList(incompatibleAwsFields.filterNot(_ == ConfigField.CredentialProcess))
+
+  private def validateProvider(
+    name: ProfileName,
+    input: Input,
+    incompatible: NonEmptyList[ConfigField]
+  ): Validation[Unit] =
+    incompatible.traverse_ { field =>
       Validated.condNec(!input.properties.contains(field.key), (), AwsConfigError.UnsupportedProfile(name, field))
     }
 }

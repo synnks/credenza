@@ -34,7 +34,9 @@ private[config] object AwsProfileReader {
       .toMap
 
     // The SDK exposes named section lookup, so snapshot sessions referenced by the profiles.
-    val sessionNames = profiles.valuesIterator.flatMap(_.get(ConfigField.SsoSession.key)).toSet
+    val sessionNames = profiles.valuesIterator.flatMap { properties =>
+      Iterator(ConfigField.SsoSession, ConfigField.CredenzaSsoSession).flatMap(field => properties.get(field.key))
+    }.toSet
     val sessions     = sessionNames.iterator.flatMap { name =>
       file.getSection("sso-session", name).toScala.map { session =>
         name -> session.properties().asScala.toMap

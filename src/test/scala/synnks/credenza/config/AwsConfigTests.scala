@@ -30,6 +30,12 @@ class AwsConfigTests extends FunSuite {
                                  |sso_role_name = DeveloperAccess
                                  |region = eu-west-1""".stripMargin
 
+  private val credenzaSettings = """credenza_sso_session = Work
+                                  |credenza_sso_account_id = 000011112222
+                                  |credenza_sso_role_name = DeveloperAccess
+                                  |region = eu-west-1
+                                  |credential_process = /example/credenza credential-process --profile staging""".stripMargin
+
   private val sessionSettings = """sso_start_url = https://example.awsapps.com/start
                                  |sso_region = eu-central-1""".stripMargin
 
@@ -46,6 +52,39 @@ class AwsConfigTests extends FunSuite {
 
   test("resolve a typed SSO profile while ignoring unrelated profiles, settings, and nested entries") {
     assertEquals(resolve(fixture), Right(staging))
+  }
+
+  test("resolve the SSO role from unified named and default profiles") {
+    val named   = config(credenzaSettings)
+    val default = named.replace("[profile staging]", "[default]").replace("--profile staging", "--profile default")
+    assertEquals(resolve(named), Right(staging))
+    assertEquals(resolve(default, "default"), Right(staging.copy(name = valid(ProfileName.from("default")))))
+  }
+
+  test("validate a partially configured Credenza profile using the Credenza field names") {
+    val settings = credenzaSettings
+      .replace("000011112222", "invalid-account")
+      .replace("credenza_sso_role_name = DeveloperAccess", "")
+    assertEquals(
+      errors(resolve(config(settings))),
+      List(
+        InvalidSetting(profileSection, ConfigField.CredenzaAccountId, ValueError.InvalidAccountId),
+        MissingSetting(profileSection, ConfigField.CredenzaRoleName)
+      )
+    )
+  }
+
+  test("reject standard SSO role settings and competing providers on a unified Credenza profile") {
+    val settings = s"$credenzaSettings\n$profileSettings\nsource_profile = another-provider"
+    assertEquals(
+      errors(resolve(config(settings))),
+      List(
+        UnsupportedProfile(name, ConfigField.SourceProfile),
+        UnsupportedProfile(name, ConfigField.SsoSession),
+        UnsupportedProfile(name, ConfigField.SsoAccountId),
+        UnsupportedProfile(name, ConfigField.SsoRoleName)
+      )
+    )
   }
 
   test("resolve the default profile") {

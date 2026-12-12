@@ -25,12 +25,18 @@ class AwsCliProfileSourceTests extends CatsEffectSuite {
     ()
   }
 
-  test("select exact role identity without requiring a login, ignoring only aliases and service regions") {
+  test("resolve the same role from standard and Credenza profiles without requiring a login") {
     withConfig { location =>
       val profiles     = AwsCliProfileSource(location)
       val alias        = valid(ProfileName.from("alias"))
-      val aliasSection =
-        "\n[profile alias]\nsso_session = Work\nsso_account_id = 000011112222\nsso_role_name = DeveloperAccess\nregion = us-east-1\n"
+      val aliasSection = """
+                           |[profile alias]
+                           |credenza_sso_session = Work
+                           |credenza_sso_account_id = 000011112222
+                           |credenza_sso_role_name = DeveloperAccess
+                           |region = us-east-1
+                           |credential_process = /example/credenza credential-process --profile alias
+                           |""".stripMargin
       for {
         _        <- write(location.configFile, config + aliasSection)
         original <- profiles.resolve(name).map(_.toOption.getOrElse(fail("Expected source")))
