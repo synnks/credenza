@@ -2,6 +2,7 @@ import org.scalafmt.sbt.ScalafmtPlugin
 import sbt.plugins.JUnitXmlReportPlugin
 
 scalaVersion := "3.9.0"
+licenses     := List(License.Apache2)
 
 val AwsSdkVersion          = "2.56.0"
 val CatsCoreVersion        = "2.13.0"
