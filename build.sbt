@@ -73,9 +73,8 @@ lazy val root = rootProject
     name                 := "credenza",
     integrationTest      := Def.uncached { (It / testFull).value; () },
     Compile / mainClass  := Some("synnks.credenza.CredenzaApp"),
-    NativeImage / target := (Compile / target).value / "native",
+    NativeImage / target := baseDirectory.value / "target" / "native",
     nativeImageInstalled := true,
-    nativeImageReady     := (() => ()),
     // The plugin adds Scala 2.12 substitutions that Credenza does not need.
     excludeDependencies += ExclusionRule("org.scalameta", "svm-subs"),
     It / extraTestDigests ++= Def.uncached {

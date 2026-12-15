@@ -1,7 +1,7 @@
 # Integration Tests
 
-These tests exercise the SSO HTTP client over verified HTTPS in the separate JVM sbt `It` configuration.
-They use synthetic data and do not require AWS credentials.
+The sbt `It` suites cover the SSO client over verified HTTPS and the native executable.
+Both use synthetic data and do not require AWS credentials.
 
 ## Running the Suites
 
@@ -13,9 +13,14 @@ sbt integrationTest
 
 # Independent HTTPS server: requires local Docker
 sbt 'It / testOnly *SsoApiClientIntegrationTests'
+
+# Native executable: run sbt nativeImage first; Docker is not needed
+CREDENZA_NATIVE_EXECUTABLE=target/native/credenza \
+  sbt --server --batch 'It / testOnly *NativeExecutableIntegrationTests'
 ```
 
 `sbt test` runs unit tests only.
+The native test is skipped when `CREDENZA_NATIVE_EXECUTABLE` is unset.
 `It / test`, `It / testOnly`, and `It / testFull` retain sbt's normal selection and caching semantics.
 [build.sbt](../../build.sbt) configures the suite and JUnit XML reporting, and includes fixture contents in test digests.
 Discovery does not start the containers.
