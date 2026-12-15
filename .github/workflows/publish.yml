@@ -50,7 +50,7 @@ jobs:
           NATIVE_IMAGE_OPTIONS: -H:NativeLinkerOption=-mmacosx-version-min=15.0
         run: |
           sbt --server --batch nativeImage
-          xcrun lipo -verify_arch arm64 target/native/credenza
+          xcrun lipo target/native/credenza -verify_arch arm64
 
       - name: Test the native executable
         env:

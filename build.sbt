@@ -34,8 +34,8 @@ libraryDependencies ++= Seq(
   "com.github.pureconfig" %% "pureconfig-generic-scala3" % PureConfigVersion,
 
   "software.amazon.awssdk"        % "profiles"             % AwsSdkVersion,
-  ("software.amazon.awssdk"       % "sso"                  % AwsSdkVersion).exclude("software.amazon.awssdk", "apache5-client"),
-  ("software.amazon.awssdk"       % "ssooidc"              % AwsSdkVersion).exclude("software.amazon.awssdk", "apache5-client"),
+  ("software.amazon.awssdk"       % "sso"                  % AwsSdkVersion).exclude("software.amazon.awssdk" % "apache5-client"),
+  ("software.amazon.awssdk"       % "ssooidc"              % AwsSdkVersion).exclude("software.amazon.awssdk" % "apache5-client"),
   "software.amazon.awssdk"        % "netty-nio-client"     % AwsSdkVersion,
   "org.typelevel"                %% "cats-core"            % CatsCoreVersion,
   "org.typelevel"                %% "cats-effect"          % CatsEffectVersion,
