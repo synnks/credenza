@@ -1,0 +1,72 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    runs-on: macos-15
+    permissions:
+      checks: read
+      contents: write
+    env:
+      RELEASE_ARCHIVE: target/credenza-${{ github.ref_name }}-darwin-arm64.tar.gz
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require release tags on main
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - name: Require successful greenlight
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          check_runs=$(gh api "/repos/$REPO/commits/$SHA/check-runs")
+
+          required_check=greenlight
+          conclusion=$(jq -r --arg check "$required_check" '[.check_runs[] | select(.name == $check)] | first | .conclusion // "missing"' <<< "$check_runs")
+          if [ "$conclusion" != "success" ]; then
+            echo "Required check '$required_check' did not succeed for $SHA. Conclusion: $conclusion"
+            exit 1
+          fi
+
+      - uses: graalvm/setup-graalvm@v1.6.11
+        with:
+          distribution: graalvm-community
+          version: "25.4.4.1.1"
+
+      - uses: sbt/setup-sbt@v1.5.16
+
+      - name: Build for macOS arm64
+        env:
+          NATIVE_IMAGE_OPTIONS: -H:NativeLinkerOption=-mmacosx-version-min=15.0
+        run: |
+          sbt --server --batch nativeImage
+          xcrun lipo -verify_arch arm64 target/native/credenza
+
+      - name: Test the native executable
+        env:
+          CREDENZA_NATIVE_EXECUTABLE: ${{ github.workspace }}/target/native/credenza
+        run: sbt --server --batch 'It / testOnly *NativeExecutableIntegrationTests'
+
+      - name: Package the archive
+        run: |
+          cp LICENSE target/native/
+          COPYFILE_DISABLE=1 tar -czf "$RELEASE_ARCHIVE" -C target/native \
+            credenza libmanagement_ext.dylib LICENSE
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3.0.4
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          overwrite_files: false
+          files: ${{ env.RELEASE_ARCHIVE }}
