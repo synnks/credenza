@@ -3,6 +3,14 @@
 Credenza lets local development tools share temporary AWS role credentials from a single AWS CLI sign-in to IAM Identity Center (SSO).
 Tools that support AWS `credential_process` can use the broker.
 
+## Install
+
+Install with Homebrew on macOS:
+
+```sh
+brew install synnks/tap/credenza
+```
+
 ## Quickstart
 
 This example uses an existing `[sso-session Work]` entry in your AWS config.
