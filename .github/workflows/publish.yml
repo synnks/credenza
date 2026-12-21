@@ -43,7 +43,7 @@ jobs:
           distribution: graalvm-community
           version: "25.4.4.1.1"
 
-      - uses: sbt/setup-sbt@v1.5.16
+      - uses: sbt/setup-sbt@v1.6.1
 
       - name: Build for macOS arm64
         env:
@@ -64,7 +64,7 @@ jobs:
             credenza libmanagement_ext.dylib LICENSE
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.0.6
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
