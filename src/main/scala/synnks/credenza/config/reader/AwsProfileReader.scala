@@ -13,15 +13,15 @@ private[config] object AwsProfileReader {
   }
 
   def read(text: String): Either[AwsConfigError, Sections] =
-    Either
-      .catchNonFatal {
-        ProfileFile.builder().content(text).`type`(ProfileFile.Type.CONFIGURATION).build()
-      }
-      .leftMap {
-        case _: IllegalArgumentException => AwsConfigError.InvalidSyntax
-        case _                           => AwsConfigError.ReaderFailure
-      }
-      .map(snapshot)
+    // The SDK strips both brackets before checking the header length.
+    if (text.linesIterator.contains("[")) Left(AwsConfigError.InvalidSyntax)
+    else
+      Either
+        .catchOnly[IllegalArgumentException] {
+          ProfileFile.builder().content(text).`type`(ProfileFile.Type.CONFIGURATION).build()
+        }
+        .leftMap(_ => AwsConfigError.InvalidSyntax)
+        .map(snapshot)
 
   private def snapshot(file: ProfileFile): Sections = {
     val profiles = file

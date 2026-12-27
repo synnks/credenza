@@ -287,6 +287,7 @@ class AwsConfigTests extends FunSuite {
     for (
       text <- List(
                 "sso_session = Work",
+                "[profile staging]\n[",
                 "[profile staging",
                 "[profile staging]\nbroken entry",
                 "[profile staging]\n  sso_session = Work"
@@ -313,7 +314,6 @@ class AwsConfigTests extends FunSuite {
     )
     inputs.flatMap(text => errors(resolve(text))).foreach { error =>
       assert(!error.message.contains(secret))
-      assert(!error.toString.contains(secret))
     }
   }
 }

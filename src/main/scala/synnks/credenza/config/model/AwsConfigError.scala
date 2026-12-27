@@ -6,7 +6,6 @@ import AwsConfigError.Section
 
 enum AwsConfigError {
   case InvalidSyntax
-  case ReaderFailure
   case ProfileNotFound(name: ProfileName)
   case SessionNotFound(profile: ProfileName, session: SessionName)
   case MissingSetting(section: Section, setting: ConfigField)
@@ -15,7 +14,6 @@ enum AwsConfigError {
 
   def message: String = this match {
     case InvalidSyntax                            => "Invalid AWS config syntax; check section headers and key=value entries."
-    case ReaderFailure                            => "The AWS config reader failed unexpectedly."
     case ProfileNotFound(name)                    => s"AWS profile '${name.value}' was not found."
     case SessionNotFound(profile, session)        =>
       s"AWS profile '${profile.value}' references missing SSO session '${session.value}'."
