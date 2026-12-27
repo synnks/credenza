@@ -1,6 +1,7 @@
 package synnks.credenza.broker
 
-import io.circe.{ Codec, Decoder, Encoder, Json }
+import cats.syntax.all.*
+import io.circe.Json
 import io.circe.derivation.{ Configuration, ConfiguredCodec, ConfiguredEnumCodec }
 import io.circe.parser.decode
 import io.circe.syntax.*
@@ -14,14 +15,9 @@ import java.time.Instant
 private[credenza] object BrokerProtocol {
   private given Configuration = Configuration.default.withStrictDecoding
 
-  private given Codec[Secret] = Codec.from(
-    Decoder.decodeString.emap(value => Secret.from(value).toRight("Empty credential field.")),
-    Encoder.encodeString.contramap(_.value)
-  )
+  private given ConfiguredEnumCodec[CredentialRecovery] = ConfiguredEnumCodec.derived[CredentialRecovery]
 
-  private given Codec[CredentialRecovery] = ConfiguredEnumCodec.derived[CredentialRecovery]
-
-  final case class Request(profile: ProfileName) derives ConfiguredCodec
+  final private case class Request(profile: ProfileName) derives ConfiguredCodec
 
   enum Rejection derives ConfiguredCodec {
     case InvalidRequest, TimedOut, ResolutionUnavailable, ResponseTooLarge
@@ -37,35 +33,60 @@ private[credenza] object BrokerProtocol {
       }
   }
 
-  enum Reply derives ConfiguredCodec {
+  enum Reply {
     case Granted(credentials: RoleCredentials)
     case Refused(error: Rejection)
   }
 
   final private case class ProcessCredentials(
-    version: Int,
-    accessKeyId: Secret,
-    secretAccessKey: Secret,
-    sessionToken: Secret,
+    version: 1,
+    accessKeyId: String,
+    secretAccessKey: String,
+    sessionToken: String,
     expiration: Instant
-  )
+  ) {
+    def credentials: Option[RoleCredentials] =
+      (Secret.from(accessKeyId), Secret.from(secretAccessKey), Secret.from(sessionToken))
+        .mapN(RoleCredentials(_, _, _, expiration))
 
-  private val processCodec =
-    ConfiguredCodec.derived[ProcessCredentials](using Configuration.default.withPascalCaseMemberNames)
+    override def toString: String = "ProcessCredentials(<redacted>)"
+  }
 
-  private given Codec[RoleCredentials] = processCodec.iemap { value =>
-    Either.cond(
-      value.version == 1,
-      RoleCredentials(value.accessKeyId, value.secretAccessKey, value.sessionToken, value.expiration),
-      "Unsupported process credential version."
-    )
-  }(value => ProcessCredentials(1, value.accessKeyId, value.secretAccessKey, value.sessionToken, value.expiration))
+  private object ProcessCredentials {
+    given ConfiguredCodec[ProcessCredentials] =
+      ConfiguredCodec.derived(using Configuration.default.withStrictDecoding.withPascalCaseMemberNames)
 
-  def encodeRequest(request: Request): String       = request.asJson.noSpaces
-  def decodeRequest(frame: String): Option[Request] = decode[Request](frame).toOption
+    def from(value: RoleCredentials): ProcessCredentials =
+      ProcessCredentials(
+        1,
+        value.accessKeyId.value,
+        value.secretAccessKey.value,
+        value.sessionToken.value,
+        value.expiration
+      )
+  }
 
-  def encodeReply(reply: Reply): String         = reply.asJson.noSpaces
-  def decodeReply(frame: String): Option[Reply] = decode[Reply](frame).toOption
+  private enum WireReply derives ConfiguredCodec {
+    case Granted(credentials: ProcessCredentials)
+    case Refused(error: Rejection)
+  }
 
-  def processCredentialJson(value: RoleCredentials): Json = value.asJson
+  def encodeRequest(profile: ProfileName): String       = Request(profile).asJson.noSpaces
+  def decodeRequest(frame: String): Option[ProfileName] = decode[Request](frame).toOption.map(_.profile)
+
+  def encodeReply(reply: Reply): String = {
+    val wire = reply match {
+      case Reply.Granted(credentials) => WireReply.Granted(ProcessCredentials.from(credentials))
+      case Reply.Refused(error)       => WireReply.Refused(error)
+    }
+    wire.asJson.noSpaces
+  }
+
+  def decodeReply(frame: String): Option[Reply] =
+    decode[WireReply](frame).toOption.flatMap {
+      case WireReply.Granted(value) => value.credentials.map(Reply.Granted.apply)
+      case WireReply.Refused(error) => Some(Reply.Refused(error))
+    }
+
+  def processCredentialJson(value: RoleCredentials): Json = ProcessCredentials.from(value).asJson
 }

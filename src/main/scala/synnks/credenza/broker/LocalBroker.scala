@@ -8,7 +8,7 @@ import fs2.Stream
 import fs2.io.file.{ Files as Fs2Files, Path as Fs2Path, PosixPermissions }
 import fs2.io.file.PosixPermission.{ OwnerExecute, OwnerRead, OwnerWrite }
 import fs2.io.net.{ Network, ServerSocket, Socket, SocketOption }
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply, Request }
+import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
 import synnks.credenza.credentials.CredentialResolver
 import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.settings.BrokerSettings
@@ -21,7 +21,6 @@ import java.util.concurrent.TimeoutException
 import scala.concurrent.duration.{ Duration, FiniteDuration }
 
 private[credenza] object LocalBroker {
-  private val network               = Network.forIO
   private val privatePermissions    = PosixPermissions(OwnerRead, OwnerWrite, OwnerExecute)
   private val privateNioPermissions = PosixFilePermissions.fromString(privatePermissions.toString)
 
@@ -51,11 +50,11 @@ private[credenza] object LocalBroker {
 
   def request(settings: BrokerSettings, profile: ProfileName): IO[Either[ClientFailure, Reply]] =
     IO.defer {
-      SocketFraming.encode(BrokerProtocol.encodeRequest(Request(profile))) match {
-        case Left(_)      => IO.pure(Left(ClientFailure.RequestTooLarge))
-        case Right(frame) =>
+      SocketFraming.encode(BrokerProtocol.encodeRequest(profile)) match {
+        case None        => IO.pure(Left(ClientFailure.RequestTooLarge))
+        case Some(frame) =>
           checkDirectory(settings.socket, create = false) *>
-            network.connect(UnixSocketAddress(settings.socket.toString)).use { socket =>
+            Network[IO].connect(UnixSocketAddress(settings.socket.toString)).use { socket =>
               socket.write(frame) *>
                 SocketFraming
                   .read(socket)
@@ -76,21 +75,15 @@ private[credenza] object LocalBroker {
     case _                        => ServeFailure.Unexpected
   }
 
-  private def handle(socket: Socket[IO], settings: BrokerSettings, resolver: CredentialResolver): IO[Unit] =
-    (for {
-      started <- IO.monotonic
-      // FS2 closes the socket when a pending read is canceled.
-      request <-
-        SocketFraming.read(socket).timeout(settings.timeouts.request).map(_.flatMap(BrokerProtocol.decodeRequest))
-      reply   <- request match {
-                   case None                   => IO.pure(Reply.Refused(Rejection.InvalidRequest))
-                   case Some(Request(profile)) =>
-                     IO.monotonic.flatMap { now =>
-                       resolveReply(profile, resolver, settings.timeouts.request - (now - started))
-                     }
-                 }
-      _       <- writeReply(socket, reply).timeout(settings.timeouts.write)
-    } yield ()).handleError(_ => ())
+  private def handle(socket: Socket[IO], settings: BrokerSettings, resolver: CredentialResolver): IO[Unit] = {
+    val timeouts = settings.timeouts
+    val read     = SocketFraming.read(socket).map(_.flatMap(BrokerProtocol.decodeRequest))
+    val reply    = read.timed.timeout(timeouts.request).flatMap {
+      case (_, None)                => IO.pure(Reply.Refused(Rejection.InvalidRequest))
+      case (elapsed, Some(profile)) => resolveReply(profile, resolver, timeouts.request - elapsed)
+    }
+    reply.flatMap(value => writeReply(socket, value).timeout(timeouts.write)).handleError(_ => ())
+  }
 
   private def resolveReply(
     profile: ProfileName,
@@ -102,19 +95,16 @@ private[credenza] object LocalBroker {
     else
       resolver
         .resolve(profile)
-        .map {
-          case Right(credentials) => Reply.Granted(credentials)
-          case Left(failure)      => Reply.Refused(Rejection.from(failure))
-        }
+        .redeem(
+          _ => Reply.Refused(Rejection.ResolutionUnavailable),
+          _.fold(failure => Reply.Refused(Rejection.from(failure)), Reply.Granted(_))
+        )
         .timeoutTo(remaining, timedOut)
-        .handleError(_ => Reply.Refused(Rejection.ResolutionUnavailable))
   }
 
   private def writeReply(socket: Socket[IO], reply: Reply): IO[Unit] = IO.defer {
-    val frame = SocketFraming.encode(BrokerProtocol.encodeReply(reply)).orElse {
-      SocketFraming.encode(BrokerProtocol.encodeReply(Reply.Refused(Rejection.ResponseTooLarge)))
-    }
-    IO.fromEither(frame).flatMap(socket.write)
+    def frame(value: Reply) = SocketFraming.encode(BrokerProtocol.encodeReply(value))
+    frame(reply).orElse(frame(Reply.Refused(Rejection.ResponseTooLarge))).traverse_(socket.write)
   }
 
   private[broker] def bind(
@@ -124,7 +114,7 @@ private[credenza] object LocalBroker {
     Resource.eval(checkDirectory(path, create = true)) *> Resource
       .make(
         // Register pathname cleanup only after both binding and identity capture succeed.
-        network
+        Network[IO]
           .bind(UnixSocketAddress(path.toString), List(SocketOption.unixSocketDeleteOnClose(false)))
           .evalMap { listener =>
             IO.blocking(readIdentity(path))
