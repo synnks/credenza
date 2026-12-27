@@ -68,10 +68,18 @@ class SsoTokenDecoderTests extends FunSuite {
   }
 
   test("reject metadata from another session even when the start URL matches") {
-    val other    = session.copy(region = valid(Region.from("us-east-1")))
+    val other    = session.copy(region = Region("us-east-1"))
     assertEquals(SsoTokenDecoder.decode(fixture, other), Left(LoginError.SessionMismatch))
     val wrongUrl = example.copy(startUrl = Some("https://Example.awsapps.com/start")).json.noSpaces
     assertEquals(SsoTokenDecoder.decode(wrongUrl, session), Left(LoginError.SessionMismatch))
+  }
+
+  test("match a nonblank start URL by its exact text") {
+    val url      = "synthetic start"
+    val selected = session.copy(startUrl = valid(SsoStartUrl.from(url)))
+    val record   = example.copy(startUrl = Some(url)).json.noSpaces
+    assertEquals(SsoTokenDecoder.decode(record, selected).map(_.startUrl), Right(selected.startUrl))
+    assertEquals(SsoTokenDecoder.decode(record, session), Left(LoginError.SessionMismatch))
   }
 
   test("confirmed session mismatches take precedence over unrelated invalid fields") {
@@ -109,7 +117,7 @@ class SsoTokenDecoderTests extends FunSuite {
       "{",
       "[]",
       "{}",
-      example.copy(startUrl = Some("http://synthetic.example")).json.noSpaces,
+      example.copy(startUrl = Some(" \t")).json.noSpaces,
       example.copy(region = Some("bad region")).json.noSpaces,
       example.copy(accessToken = Some("")).json.noSpaces,
       example.copy(expiresAt = Some("synthetic-private-value")).json.noSpaces,

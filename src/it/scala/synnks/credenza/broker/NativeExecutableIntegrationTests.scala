@@ -14,8 +14,8 @@ import synnks.credenza.settings.BrokerSettings
 import scala.concurrent.duration.*
 
 class NativeExecutableIntegrationTests extends CatsEffectSuite {
-  private val profile = ProfileName.from("default").fold(error => fail(error.expected), identity)
-  private val session = SessionName.from("Work").fold(error => fail(error.expected), identity)
+  private val profile = ProfileName("default")
+  private val session = SessionName("Work")
 
   test("the native broker reports a missing login and removes its socket on shutdown") {
     Env[IO].get("CREDENZA_NATIVE_EXECUTABLE").flatMap {

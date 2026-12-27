@@ -245,18 +245,17 @@ private object SsoApiClientIntegrationTests extends Assertions {
   private val requestPollInterval       = 20.millis
   private val connectionRecoveryTimeout = 2.seconds
 
-  private def valid[A](value: Either[ValueError, A]): A = value.fold(e => fail(e.expected), identity)
-  private def secret(value: String): Secret             = Secret.from(value).getOrElse(fail("Expected nonempty test secret"))
-  private def success[A](result: Either[Error, A]): A   =
+  private def secret(value: String): Secret           = Secret.from(value).getOrElse(fail("Expected nonempty test secret"))
+  private def success[A](result: Either[Error, A]): A =
     result.fold(error => fail(s"Expected success, got ${error.message}"), identity)
 
   private given Configuration = Configuration.default.withSnakeCaseMemberNames.withStrictDecoding
   final private case class RoleQuery(accountId: String, roleName: String) derives ConfiguredDecoder
   final private case class RecordedRequest(bodyIsEmpty: Boolean, query: Option[RoleQuery])
 
-  private val region   = valid(Region.from("eu-central-1"))
-  private val account  = valid(AccountId.from("000011112222"))
-  private val roleName = valid(RoleName.from("Admin+ReadOnly"))
+  private val region   = Region("eu-central-1")
+  private val account  = AccountId("000011112222")
+  private val roleName = RoleName("Admin+ReadOnly")
   private val material = RefreshMaterial(
     secret("synthetic-client-id"),
     secret("synthetic-client-secret"),

@@ -1,10 +1,8 @@
 package synnks.credenza.model
 
-opaque type AccountId = String
+import io.github.iltotore.iron.RefinedType
+import io.github.iltotore.iron.constraint.any.DescribedAs
+import io.github.iltotore.iron.constraint.string.Match
 
-object AccountId {
-  def from(value: String): Either[ValueError, AccountId] =
-    Either.cond(value.matches("[0-9]{12}"), value, ValueError.InvalidAccountId)
-
-  extension (id: AccountId) def value: String = id
-}
+type AccountId = AccountId.T
+object AccountId extends RefinedType[String, DescribedAs[Match["[0-9]{12}"], "a 12-digit AWS account ID"]]

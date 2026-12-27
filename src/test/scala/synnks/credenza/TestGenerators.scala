@@ -30,11 +30,11 @@ private[credenza] object TestGenerators {
   private def generatedSecret(kind: String): Gen[Secret] =
     text(secretCharacters).map(value => secret(s"synthetic-$kind-$value"))
 
-  given Arbitrary[AccountId]   = Arbitrary(accountIdText.map(value => valid(AccountId.from(value))))
-  given Arbitrary[ProfileName] = Arbitrary(identifierText.map(value => valid(ProfileName.from(value))))
-  given Arbitrary[SessionName] = Arbitrary(identifierText.map(value => valid(SessionName.from(value))))
-  given Arbitrary[RoleName]    = Arbitrary(identifierText.map(value => valid(RoleName.from(value))))
-  given Arbitrary[Region]      = Arbitrary(alphaNumeric.map(value => valid(Region.from(s"synthetic-$value-1"))))
+  given Arbitrary[AccountId]   = Arbitrary(accountIdText.map(value => valid(AccountId.either(value))))
+  given Arbitrary[ProfileName] = Arbitrary(identifierText.map(value => valid(ProfileName.either(value))))
+  given Arbitrary[SessionName] = Arbitrary(identifierText.map(value => valid(SessionName.either(value))))
+  given Arbitrary[RoleName]    = Arbitrary(identifierText.map(value => valid(RoleName.either(value))))
+  given Arbitrary[Region]      = Arbitrary(alphaNumeric.map(value => valid(Region.either(s"synthetic-$value-1"))))
   given Arbitrary[SsoStartUrl] = Arbitrary(startUrlText.map(value => valid(SsoStartUrl.from(value))))
   given Arbitrary[Secret]      = Arbitrary(generatedSecret("access-token"))
   given Arbitrary[Instant]     = Arbitrary {

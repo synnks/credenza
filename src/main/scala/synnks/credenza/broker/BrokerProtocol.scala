@@ -4,6 +4,7 @@ import io.circe.{ Codec, Decoder, Encoder, Json }
 import io.circe.derivation.{ Configuration, ConfiguredCodec, ConfiguredEnumCodec }
 import io.circe.parser.decode
 import io.circe.syntax.*
+import io.github.iltotore.iron.circe.given
 import synnks.credenza.credentials.{ CredentialFailure, CredentialRecovery }
 import synnks.credenza.model.{ RoleCredentials, Secret }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
@@ -12,16 +13,6 @@ import java.time.Instant
 
 private[credenza] object BrokerProtocol {
   private given Configuration = Configuration.default.withStrictDecoding
-
-  private given Codec[ProfileName] = Codec.from(
-    Decoder.decodeString.emap(value => ProfileName.from(value).left.map(_.expected)),
-    Encoder.encodeString.contramap(_.value)
-  )
-
-  private given Codec[SessionName] = Codec.from(
-    Decoder.decodeString.emap(value => SessionName.from(value).left.map(_.expected)),
-    Encoder.encodeString.contramap(_.value)
-  )
 
   private given Codec[Secret] = Codec.from(
     Decoder.decodeString.emap(value => Secret.from(value).toRight("Empty credential field.")),

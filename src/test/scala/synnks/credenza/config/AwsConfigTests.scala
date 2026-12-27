@@ -13,7 +13,7 @@ class AwsConfigTests extends FunSuite {
 
   private val fixture = resourceText("aws-config")
 
-  private val name           = valid(ProfileName.from("staging"))
+  private val name           = ProfileName("staging")
   private val profileSection = ConfigSection.Profile(name)
   private val sessionSection = ConfigSection.Session(session.name)
 
@@ -22,7 +22,7 @@ class AwsConfigTests extends FunSuite {
     session,
     roleSource.accountId,
     roleSource.roleName,
-    Some(valid(Region.from("eu-west-1")))
+    Some(Region("eu-west-1"))
   )
 
   private val profileSettings = """sso_session = Work
@@ -42,8 +42,8 @@ class AwsConfigTests extends FunSuite {
   private def config(profile: String = profileSettings, session: String = sessionSettings): String =
     s"[profile staging]\n$profile\n[sso-session Work]\n$session\n"
 
-  private def resolve(text: String, profile: String = "staging"): EitherNec[AwsConfigError, SsoProfile] =
-    AwsConfig.resolveSsoProfile(text, valid(ProfileName.from(profile)))
+  private def resolve(text: String, profile: ProfileName = name): EitherNec[AwsConfigError, SsoProfile] =
+    AwsConfig.resolveSsoProfile(text, profile)
 
   private def errors(result: EitherNec[AwsConfigError, SsoProfile]): List[AwsConfigError] = result match {
     case Left(values) => values.toNonEmptyList.toList
@@ -58,7 +58,7 @@ class AwsConfigTests extends FunSuite {
     val named   = config(credenzaSettings)
     val default = named.replace("[profile staging]", "[default]").replace("--profile staging", "--profile default")
     assertEquals(resolve(named), Right(staging))
-    assertEquals(resolve(default, "default"), Right(staging.copy(name = valid(ProfileName.from("default")))))
+    assertEquals(resolve(default, ProfileName("default")), Right(staging.copy(name = ProfileName("default"))))
   }
 
   test("validate a partially configured Credenza profile using the Credenza field names") {
@@ -68,7 +68,7 @@ class AwsConfigTests extends FunSuite {
     assertEquals(
       errors(resolve(config(settings))),
       List(
-        InvalidSetting(profileSection, ConfigField.CredenzaAccountId, ValueError.InvalidAccountId),
+        InvalidSetting(profileSection, ConfigField.CredenzaAccountId, AccountId.rtc.message),
         MissingSetting(profileSection, ConfigField.CredenzaRoleName)
       )
     )
@@ -89,13 +89,13 @@ class AwsConfigTests extends FunSuite {
 
   test("resolve the default profile") {
     assertEquals(
-      resolve(fixture, "default"),
+      resolve(fixture, ProfileName("default")),
       Right(
         staging.copy(
-          name = valid(ProfileName.from("default")),
-          accountId = valid(AccountId.from("111122223333")),
-          roleName = valid(RoleName.from("ReadOnlyAccess")),
-          region = Some(valid(Region.from("us-west-2")))
+          name = ProfileName("default"),
+          accountId = AccountId("111122223333"),
+          roleName = RoleName("ReadOnlyAccess"),
+          region = Some(Region("us-west-2"))
         )
       )
     )
@@ -103,13 +103,13 @@ class AwsConfigTests extends FunSuite {
 
   test("select the exact session name when sessions share a start URL") {
     assertEquals(
-      resolve(fixture, "production"),
+      resolve(fixture, ProfileName("production")),
       Right(
         SsoProfile(
-          valid(ProfileName.from("production")),
-          SsoSession(valid(SessionName.from("work")), staging.session.startUrl, valid(Region.from("us-east-1"))),
-          valid(AccountId.from("444455556666")),
-          valid(RoleName.from("ReadOnlyAccess")),
+          ProfileName("production"),
+          SsoSession(SessionName("work"), staging.session.startUrl, Region("us-east-1")),
+          AccountId("444455556666"),
+          RoleName("ReadOnlyAccess"),
           None
         )
       )
@@ -151,6 +151,12 @@ class AwsConfigTests extends FunSuite {
     )
   }
 
+  test("accept a nonblank start URL without parsing or normalizing it") {
+    val url  = "synthetic start"
+    val text = config(session = sessionSettings.replace(session.startUrl.value, url))
+    assertEquals(resolve(text).map(_.session.startUrl.value), Right(url))
+  }
+
   test("use case-sensitive setting names as the AWS reader does") {
     val text = config(profileSettings.replace("sso_session", "SSO_SESSION"))
     assertEquals(errors(resolve(text)), List(MissingSetting(profileSection, ConfigField.SsoSession)))
@@ -160,13 +166,13 @@ class AwsConfigTests extends FunSuite {
     val preferred = config().replace("[profile staging]", "[profile default]")
     val other     = "[default]\ncredential_process = another-provider\n"
     for (text <- List(other + preferred, preferred + other))
-      assertEquals(resolve(text, "default"), Right(staging.copy(name = valid(ProfileName.from("default")))))
+      assertEquals(resolve(text, ProfileName("default")), Right(staging.copy(name = ProfileName("default"))))
   }
 
   test("report a missing profile without falling back to default or changing case") {
-    for (profile <- List("missing", "Staging"))
-      assertEquals(errors(resolve(fixture, profile)), List(ProfileNotFound(valid(ProfileName.from(profile)))))
-    assertEquals(errors(resolve("", "default")), List(ProfileNotFound(valid(ProfileName.from("default")))))
+    for (profile <- List(ProfileName("missing"), ProfileName("Staging")))
+      assertEquals(errors(resolve(fixture, profile)), List(ProfileNotFound(profile)))
+    assertEquals(errors(resolve("", ProfileName("default"))), List(ProfileNotFound(ProfileName("default"))))
   }
 
   test("ignore named profiles without the profile prefix") {
@@ -179,13 +185,13 @@ class AwsConfigTests extends FunSuite {
   test("report a missing session, ignore unrelated session errors and continue independent profile validation") {
     val text = config(
       profileSettings.replace("sso_session = Work", "sso_session = missing").replace("000011112222", "123"),
-      session = "sso_start_url = not-a-url\nsso_region ="
+      session = "sso_start_url =\nsso_region ="
     )
     assertEquals(
       errors(resolve(text)),
       List(
-        SessionNotFound(name, valid(SessionName.from("missing"))),
-        InvalidSetting(profileSection, ConfigField.SsoAccountId, ValueError.InvalidAccountId)
+        SessionNotFound(name, SessionName("missing")),
+        InvalidSetting(profileSection, ConfigField.SsoAccountId, AccountId.rtc.message)
       )
     )
   }
@@ -194,20 +200,20 @@ class AwsConfigTests extends FunSuite {
     val defects = List(
       (
         "sso_start_url = https://example.awsapps.com/start",
-        "sso_start_url = not-a-url",
-        InvalidSetting(sessionSection, ConfigField.SsoStartUrl, ValueError.InvalidStartUrl)
+        "sso_start_url = \u2003",
+        InvalidSetting(sessionSection, ConfigField.SsoStartUrl, "a nonblank SSO start URL")
       ),
       ("sso_region = eu-central-1", "sso_region =", MissingSetting(sessionSection, ConfigField.SsoRegion)),
       (
         "sso_account_id = 000011112222",
         "sso_account_id = 123",
-        InvalidSetting(profileSection, ConfigField.SsoAccountId, ValueError.InvalidAccountId)
+        InvalidSetting(profileSection, ConfigField.SsoAccountId, AccountId.rtc.message)
       ),
       ("sso_role_name = DeveloperAccess", "sso_role_name =", MissingSetting(profileSection, ConfigField.SsoRoleName)),
       (
         "region = eu-west-1",
         "region = bad region",
-        InvalidSetting(profileSection, ConfigField.Region, ValueError.InvalidRegion)
+        InvalidSetting(profileSection, ConfigField.Region, Region.rtc.message)
       )
     )
     for {
@@ -244,22 +250,22 @@ class AwsConfigTests extends FunSuite {
   test("an explicitly empty service region is invalid") {
     assertEquals(
       errors(resolve(config(profileSettings.replace("region = eu-west-1", "region =")))),
-      List(InvalidSetting(profileSection, ConfigField.Region, ValueError.InvalidRegion))
+      List(InvalidSetting(profileSection, ConfigField.Region, Region.rtc.message))
     )
   }
 
   test("reject inline SSO configuration before attempting named-session resolution") {
-    val legacy = valid(ProfileName.from("legacy"))
+    val legacy = ProfileName("legacy")
     assertEquals(
-      errors(resolve(fixture, "legacy")),
+      errors(resolve(fixture, legacy)),
       List(UnsupportedProfile(legacy, ConfigField.SsoStartUrl), UnsupportedProfile(legacy, ConfigField.SsoRegion))
     )
   }
 
   test("reject an external process profile explicitly") {
     assertEquals(
-      errors(resolve(fixture, "external")),
-      List(UnsupportedProfile(valid(ProfileName.from("external")), ConfigField.CredentialProcess))
+      errors(resolve(fixture, ProfileName("external"))),
+      List(UnsupportedProfile(ProfileName("external"), ConfigField.CredentialProcess))
     )
   }
 
@@ -300,7 +306,7 @@ class AwsConfigTests extends FunSuite {
     val text = config(profileSettings.replace("sso_session = Work", "sso_session = Work\n    extra-text"))
     assertEquals(
       errors(resolve(text)),
-      List(InvalidSetting(profileSection, ConfigField.SsoSession, ValueError.InvalidIdentifier))
+      List(InvalidSetting(profileSection, ConfigField.SsoSession, SessionName.rtc.message))
     )
   }
 
@@ -308,7 +314,7 @@ class AwsConfigTests extends FunSuite {
     val secret = "synthetic-secret-value"
     val inputs = List(
       config(profileSettings.replace("000011112222", secret)),
-      config(session = sessionSettings.replace(staging.session.startUrl.value, secret)),
+      config(session = sessionSettings.replace("eu-central-1", s"bad $secret")),
       s"[profile staging]\n$secret",
       config(s"$profileSettings\ncredential_process = $secret")
     )
