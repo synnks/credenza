@@ -1,6 +1,6 @@
 package synnks.credenza.cache
 
-import cats.effect.{ Deferred, IO, Ref, Resource }
+import cats.effect.{ IO, Ref, Resource }
 import cats.effect.std.{ Mutex, Supervisor }
 import cats.syntax.all.*
 import com.github.benmanes.caffeine.cache.{ AsyncCache, Caffeine }
@@ -17,16 +17,14 @@ final private[cache] class CaffeineCache[K, V] private (
 ) {
   import CaffeineCache.*
 
-  def get(key: K, refreshWhen: V => Boolean): IO[V] =
-    admission.lock
-      .surround(IO.uncancelable { _ =>
-        closed.get.flatMap(IO.raiseWhen(_)(new Closed)) *>
-          select(key, refreshWhen).flatMap {
-            case Selection.Reuse(future)          => IO.pure(future)
-            case Selection.Load(future, previous) => start(future, IO.defer(load(key, previous))).as(future)
-          }
-      })
-      .flatMap(await)
+  def get(key: K, refreshWhen: V => Boolean): IO[V] = {
+    val lookup = closed.get.flatMap(IO.raiseWhen(_)(new Closed)) *>
+      select(key, refreshWhen).flatMap {
+        case Selection.Reuse(future)          => IO.pure(future)
+        case Selection.Load(future, previous) => start(future, IO.defer(load(key, previous))).as(future)
+      }
+    admission.lock.surround(lookup.uncancelable).flatMap(await)
+  }
 
   private def select(key: K, refreshWhen: V => Boolean): IO[Selection[V]] = IO.delay {
     val replacement = new CompletableFuture[V]
@@ -56,7 +54,7 @@ final private[cache] class CaffeineCache[K, V] private (
   }
 
   private def start(future: CompletableFuture[V], action: IO[V]): IO[Unit] =
-    Deferred[IO, Unit].flatMap { ready =>
+    IO.deferred[Unit].flatMap { ready =>
       val publish = action.redeemWith(
         error => IO(future.completeExceptionally(new LoadFailed(error.getClass))).void,
         value => IO(future.complete(value)).void
@@ -86,14 +84,14 @@ private[cache] object CaffeineCache {
 
   def resource[K, V](load: (K, Option[V]) => IO[V], maximumSize: Long): Resource[IO, CaffeineCache[K, V]] =
     for {
-      context    <- Resource.eval(IO.executionContext)
+      context    <- Resource.executionContext[IO]
       underlying <-
         Resource.make(IO.delay {
           Caffeine.newBuilder().maximumSize(maximumSize).executor(task => context.execute(task)).buildAsync[K, V]()
         })(cache => IO.delay(cache.asMap().clear()))
       supervisor <- Supervisor[IO](await = false)
-      admission  <- Resource.eval(Mutex[IO])
-      closed     <- Resource.eval(Ref.of[IO, Boolean](false))
+      admission  <- Mutex[IO].toResource
+      closed     <- IO.ref(false).toResource
       cache      <- Resource.make(IO.pure(new CaffeineCache(underlying, load, admission, closed, supervisor)))(_.stop)
     } yield cache
 

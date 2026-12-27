@@ -1,6 +1,6 @@
 package synnks.credenza.credentials
 
-import cats.effect.{ IO, Ref, Resource }
+import cats.effect.{ IO, Resource }
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session }
@@ -25,9 +25,9 @@ class SsoCredentialLoaderTests extends CatsEffectSuite {
   ).foreach { (label, acquiredAt, releasedAt, expected, expectedCalls) =>
     test(s"load credentials: $label") {
       for {
-        clock               <- Ref.of[IO, Instant](now)
-        calls               <- Ref.of[IO, Int](0)
-        closed              <- Ref.of[IO, Boolean](false)
+        clock               <- IO.ref(now)
+        calls               <- IO.ref(0)
+        closed              <- IO.ref(false)
         request: RoleRequest = (account, role, token) =>
                                  IO {
                                    assertEquals(account, source.accountId)
@@ -52,7 +52,7 @@ class SsoCredentialLoaderTests extends CatsEffectSuite {
   }
 
   test("missing or expired login never acquires an API client") {
-    val unused: ForRegion = _ => Resource.eval(IO(fail("Unexpected client acquisition")))
+    val unused: ForRegion = _ => IO(fail("Unexpected client acquisition")).toResource
     List(
       Left(LoginError.NotFound)          -> LoginError.NotFound,
       Right(login.copy(expiresAt = now)) -> LoginError.ExpiredToken

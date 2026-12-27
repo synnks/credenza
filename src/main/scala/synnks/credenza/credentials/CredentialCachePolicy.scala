@@ -2,7 +2,6 @@ package synnks.credenza.credentials
 
 import cats.syntax.all.*
 import synnks.credenza.credentials.CredentialRecovery.*
-import synnks.credenza.credentials.CredentialError.Result
 import synnks.credenza.model.RoleCredentials
 
 import java.time.Instant
@@ -16,7 +15,7 @@ final class CredentialCachePolicy private (
 
   private[credenza] def update(
     previous: Option[Entry],
-    result: Result[RoleCredentials],
+    result: Either[CredentialError, RoleCredentials],
     now: Instant,
     elapsed: FiniteDuration
   ): Entry =
@@ -54,7 +53,7 @@ object CredentialCachePolicy {
       case Retry(_, retryAt, _)  => elapsed >= retryAt
     }
 
-    def resultAt(now: Instant): Result[RoleCredentials] = this match {
+    def resultAt(now: Instant): Either[CredentialError, RoleCredentials] = this match {
       case Available(credentials, _)  =>
         Either.cond(credentials.isValidAt(now), credentials, CredentialError.ExpiredCredentials)
       case Retry(error, _, lastKnown) => lastKnown.filter(_.isValidAt(now)).toRight(error)

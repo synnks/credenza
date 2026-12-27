@@ -1,5 +1,6 @@
 package synnks.credenza
 
+import cats.data.EitherT
 import cats.effect.{ Clock, IO, Resource }
 import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenStore }
 import synnks.credenza.cache.CaffeineRoleCredentialCache
@@ -22,12 +23,8 @@ object CredentialResolution {
     policy: CredentialCachePolicy,
     clients: Resource[IO, Either[SetupFailure, RoleRequest.ForRegion]]
   ): Resource[IO, Either[SetupFailure, CredentialResolver]] =
-    clients.flatMap {
-      case Left(error)    => Resource.pure(Left(error))
-      case Right(clients) =>
-        val loader = new SsoCredentialLoader(SsoTokenStore.read, clients, Clock[IO].realTimeInstant)
-        CaffeineRoleCredentialCache
-          .resource(loader, policy)
-          .map(cache => Right(new CredentialResolver(profiles, cache)))
-    }
+    EitherT(clients).semiflatMap { forRegion =>
+      val loader = new SsoCredentialLoader(SsoTokenStore.read, forRegion, Clock[IO].realTimeInstant)
+      CaffeineRoleCredentialCache.resource(loader, policy).map(cache => new CredentialResolver(profiles, cache))
+    }.value
 }

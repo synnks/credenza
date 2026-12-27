@@ -1,6 +1,6 @@
 package synnks.credenza.credentials
 
-import cats.effect.{ Clock, Deferred, IO, Ref }
+import cats.effect.{ Clock, IO }
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
@@ -31,8 +31,8 @@ class CredentialResolverTests extends CatsEffectSuite {
   test("changed or invalid sources do not reuse the previous selection") {
     TestControl.executeEmbed {
       for {
-        selected <- Ref.of[IO, Either[ProfileError, SsoRoleSource]](Right(source))
-        calls    <- Ref.of[IO, Int](0)
+        selected <- IO.ref[Either[ProfileError, SsoRoleSource]](Right(source))
+        calls    <- IO.ref(0)
         _        <- withResolver(
                       _ => calls.getAndUpdate(_ + 1).map(i => Right(if (i == 0) first else next)),
                       _ => selected.get
@@ -61,9 +61,9 @@ class CredentialResolverTests extends CatsEffectSuite {
   test("a late result from the previous source cannot overwrite the changed source") {
     TestControl.executeEmbed {
       for {
-        selected <- Ref.of[IO, SsoRoleSource](source)
-        started  <- Deferred[IO, Unit]
-        release  <- Deferred[IO, Unit]
+        selected <- IO.ref(source)
+        started  <- IO.deferred[Unit]
+        release  <- IO.deferred[Unit]
         _        <- withResolver(
                       key =>
                         if (key == source) started.complete(()).void *> release.get.as(Right(first))
@@ -91,8 +91,8 @@ class CredentialResolverTests extends CatsEffectSuite {
     TestControl.executeEmbed {
       val expiredLogin = CredentialError.Login(LoginError.ExpiredToken)
       for {
-        calls         <- Ref.of[IO, Int](0)
-        signedInAgain <- Ref.of[IO, Boolean](false)
+        calls         <- IO.ref(0)
+        signedInAgain <- IO.ref(false)
         _             <- withResolver { _ =>
                            calls.update(_ + 1) *> (Clock[IO].realTimeInstant, signedInAgain.get).mapN { (at, renewed) =>
                              if (renewed) Right(next)
@@ -126,7 +126,7 @@ class CredentialResolverTests extends CatsEffectSuite {
     TestControl.executeEmbed {
       val cause = CredentialError.Api(Operation.GetRoleCredentials, SsoApiError.Throttled)
       for {
-        calls <- Ref.of[IO, Int](0)
+        calls <- IO.ref(0)
         _     <- withResolver(_ =>
                    calls.getAndUpdate(_ + 1).map {
                      case 0 => Right(first)
@@ -163,9 +163,9 @@ class CredentialResolverTests extends CatsEffectSuite {
     TestControl.executeEmbed {
       val cause = CredentialError.Api(Operation.GetRoleCredentials, SsoApiError.Throttled)
       for {
-        calls   <- Ref.of[IO, Int](0)
-        started <- Deferred[IO, Unit]
-        release <- Deferred[IO, Unit]
+        calls   <- IO.ref(0)
+        started <- IO.deferred[Unit]
+        release <- IO.deferred[Unit]
         _       <- withResolver(_ =>
                      calls.getAndUpdate(_ + 1).flatMap {
                        case 0 => IO.pure(Right(first))
