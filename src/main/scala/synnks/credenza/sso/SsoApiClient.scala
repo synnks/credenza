@@ -6,7 +6,6 @@ import io.netty.handler.ssl.SslProvider
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider
 import software.amazon.awssdk.awscore.retry.AwsRetryStrategy
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration
-import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.http.async.SdkAsyncHttpClient
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient
 import software.amazon.awssdk.regions.Region as AwsRegion
@@ -20,10 +19,9 @@ import synnks.credenza.model.SsoApiError as Error
 import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
 import synnks.credenza.model.SsoLogin.RefreshMaterial
 
-import java.io.IOException
 import java.net.URI
 import java.time.Instant
-import java.util.concurrent.{ CancellationException, CompletableFuture, TimeoutException }
+import java.util.concurrent.{ CancellationException, CompletableFuture }
 import scala.concurrent.duration.*
 
 object SsoApiClient {
@@ -44,12 +42,7 @@ object SsoApiClient {
     connectionWithTransport(transport, timeout).map(_.map(shared => region => shared.role(region)))
 
   private def typedSetup[A](resource: Resource[IO, A]): Resource[IO, Either[SetupFailure, A]] =
-    resource.attempt.evalMap {
-      case Right(value)                           => IO.pure(Right(value))
-      case Left(_: IllegalArgumentException)      => IO.pure(Left(SetupFailure.InvalidConfiguration))
-      case Left(_: SdkException | _: IOException) => IO.pure(Left(SetupFailure.InitializationFailed))
-      case Left(error)                            => IO.raiseError(error)
-    }
+    resource.map(_.asRight[SetupFailure]).recover(SsoSdkErrors.setupFailure.andThen(Left(_)))
 
   private[sso] def connectionWithTransport(
     transport: Resource[IO, SdkAsyncHttpClient],
@@ -57,14 +50,14 @@ object SsoApiClient {
   ): Resource[IO, Either[SetupFailure, Connection]] =
     typedSetup(for {
       responseLimit <- SsoResponseLimit.resource
-      configuration <- Resource.eval(IO.delay {
+      configuration <- IO.delay {
                          ClientOverrideConfiguration
                            .builder()
                            .apiCallTimeout(java.time.Duration.ofNanos(timeout.toNanos))
                            .retryStrategy(AwsRetryStrategy.doNotRetry())
                            .addExecutionInterceptor(responseLimit)
                            .build()
-                       })
+                       }.toResource
       http          <- transport
     } yield new Connection(http, configuration))
 
@@ -135,12 +128,13 @@ object SsoApiClient {
   private def execute[A, B](
     operation: Operation
   )(call: => CompletableFuture[A])(validate: A => Either[Error, B]): IO[Either[Error, B]] =
-    IO.fromCompletableFuture(IO.delay(call)).map(validate).recoverWith {
-      case _: CancellationException =>
+    IO.fromCompletableFuture(IO.delay(call))
+      .recoverWith { case _: CancellationException =>
         IO.canceled *> IO.raiseError(new CancellationException("SSO request was canceled."))
-      case error: SdkException      => IO.pure(Left(SsoSdkErrors.fromSdk(error, operation)))
-      case _: TimeoutException      => IO.pure(Left(Error.TimedOut))
-    }
+      }
+      .map(_.asRight[Error])
+      .recover(SsoSdkErrors.requestFailure(operation).andThen(Left(_)))
+      .map(_.flatMap(validate))
 
   final case class RefreshedToken private[sso] (
     accessToken: Secret,

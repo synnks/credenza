@@ -1,6 +1,7 @@
 package synnks.credenza.sso
 
-import io.circe.Json
+import io.circe.derivation.{ Configuration, ConfiguredEncoder }
+import io.circe.syntax.*
 import io.netty.channel.ConnectTimeoutException
 import io.netty.handler.ssl.SslHandshakeTimeoutException
 import io.netty.handler.timeout.ReadTimeoutException
@@ -14,10 +15,14 @@ import synnks.credenza.model.SsoApiError as Error
 import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure }
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLHandshakeException
 
 class SsoSdkErrorsTests extends FunSuite {
+  private given Configuration = Configuration.default.withSnakeCaseMemberNames
+  final private case class OAuthResponse(error: String, errorDescription: String) derives ConfiguredEncoder
+
   private def service(status: Int, code: Option[String]): AwsServiceException = {
     val details = AwsErrorDetails.builder().errorMessage("synthetic-secret")
     code.foreach(details.errorCode)
@@ -46,26 +51,26 @@ class SsoSdkErrorsTests extends FunSuite {
     }
   }
 
-  test("preserve transport and response causes, with unknown SDK failures classified explicitly") {
+  test("classify direct and SDK-wrapped transport and response failures consistently") {
+    val classify = SsoSdkErrors.requestFailure(Operation.GetRoleCredentials).lift
     List(
       new IOException("synthetic-secret")                  -> Error.ConnectionFailed,
       new SSLHandshakeException("synthetic-secret")        -> Error.TlsRejected,
       new TimeoutException("synthetic-secret")             -> Error.TimedOut,
+      new SocketTimeoutException("synthetic-secret")       -> Error.TimedOut,
       new ConnectTimeoutException("synthetic-secret")      -> Error.TimedOut,
       new SslHandshakeTimeoutException("synthetic-secret") -> Error.TimedOut,
       ReadTimeoutException.INSTANCE                        -> Error.TimedOut,
       new SsoResponseLimit.Exceeded                        -> Error.InvalidResponse(ResponseFailure.TooLarge),
       new JsonParseException(null, "synthetic-secret")     -> Error.InvalidResponse(ResponseFailure.Malformed)
     ).foreach { (cause, expected) =>
-      val error  = SdkClientException.builder().message("synthetic-secret").cause(cause).build()
-      val result = SsoSdkErrors.fromSdk(error, Operation.GetRoleCredentials)
-      assertEquals(result, expected)
-      assert(!result.message.contains("synthetic-secret"))
+      List(cause, SdkClientException.create("synthetic-secret", cause)).foreach { failure =>
+        val result = classify(failure).getOrElse(fail("Unrecognized transport or response failure"))
+        assertEquals(result, expected)
+        assert(!result.message.contains("synthetic-secret"))
+      }
     }
-    assertEquals(
-      SsoSdkErrors.fromSdk(SdkClientException.create("synthetic-secret"), Operation.RefreshToken),
-      Error.UnexpectedSdkFailure
-    )
+    assertEquals(classify(SdkClientException.create("synthetic-secret")), Some(Error.UnexpectedSdkFailure))
   }
 
   test("local response and timeout causes outrank a service status") {
@@ -77,14 +82,20 @@ class SsoSdkErrorsTests extends FunSuite {
   }
 
   test("use the OAuth body only when SDK metadata lacks an error code") {
-    val body =
-      Json.obj("error" -> Json.fromString("invalid_grant"), "error_description" -> Json.fromString("synthetic-secret"))
+    val body = OAuthResponse("invalid_grant", "synthetic-secret").asJson.noSpaces
     List(Some("InvalidClientException") -> Error.ClientRegistrationRejected, None -> Error.RefreshGrantRejected)
       .foreach { (code, expected) =>
-        val details = AwsErrorDetails.builder().rawResponse(SdkBytes.fromUtf8String(body.noSpaces))
+        val details = AwsErrorDetails.builder().rawResponse(SdkBytes.fromUtf8String(body))
         code.foreach(details.errorCode)
         val error   = SsoOidcException.builder().statusCode(400).awsErrorDetails(details.build()).build()
         assertEquals(SsoSdkErrors.fromSdk(error, Operation.RefreshToken), expected)
       }
+  }
+
+  test("an incomplete OAuth body falls back to the HTTP status without exposing the response") {
+    val body    = OAuthResponse("invalid_grant", "synthetic-secret").asJson.noSpaces.dropRight(1)
+    val details = AwsErrorDetails.builder().rawResponse(SdkBytes.fromUtf8String(body)).build()
+    val error   = SsoOidcException.builder().statusCode(400).awsErrorDetails(details).build()
+    assertEquals(SsoSdkErrors.fromSdk(error, Operation.RefreshToken), Error.InvalidRequest)
   }
 }

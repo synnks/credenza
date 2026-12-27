@@ -1,6 +1,7 @@
 package synnks.credenza.sso
 
-import io.circe.parser.parse
+import io.circe.Decoder
+import io.circe.parser.decode
 import io.netty.channel.ConnectTimeoutException
 import io.netty.handler.ssl.SslHandshakeTimeoutException
 import io.netty.handler.timeout.TimeoutException as NettyTimeoutException
@@ -8,9 +9,10 @@ import software.amazon.awssdk.awscore.exception.{ AwsErrorDetails, AwsServiceExc
 import software.amazon.awssdk.core.exception.{ ApiCallAttemptTimeoutException, ApiCallTimeoutException, SdkException }
 import software.amazon.awssdk.thirdparty.jackson.core.JsonProcessingException
 import synnks.credenza.model.SsoApiError as Error
-import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure }
+import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLException
 
@@ -27,15 +29,31 @@ private[sso] object SsoSdkErrors {
     case _: SsoResponseLimit.Exceeded => Error.InvalidResponse(ResponseFailure.TooLarge)
     case _: JsonProcessingException   => Error.InvalidResponse(ResponseFailure.Malformed)
     case _: ApiCallTimeoutException | _: ApiCallAttemptTimeoutException | _: TimeoutException |
-        _: NettyTimeoutException | _: ConnectTimeoutException | _: SslHandshakeTimeoutException =>
+        _: SocketTimeoutException | _: NettyTimeoutException | _: ConnectTimeoutException |
+        _: SslHandshakeTimeoutException =>
       Error.TimedOut
     case _: SSLException              => Error.TlsRejected
     case _: IOException               => Error.ConnectionFailed
   }
 
-  def fromSdk(error: SdkException, operation: Operation): Error = {
+  val setupFailure: PartialFunction[Throwable, SetupFailure] = {
+    case _: IllegalArgumentException      => SetupFailure.InvalidConfiguration
+    case _: SdkException | _: IOException => SetupFailure.InitializationFailed
+  }
+
+  def requestFailure(operation: Operation): PartialFunction[Throwable, Error] =
+    Function.unlift {
+      case error: SdkException                      => Some(fromSdk(error, operation))
+      case error if causeFailure.isDefinedAt(error) => fromCauses(error)
+      case _                                        => None
+    }
+
+  def fromSdk(error: SdkException, operation: Operation): Error =
+    fromCauses(error).getOrElse(sdkFailure(error, operation))
+
+  private def fromCauses(error: Throwable): Option[Error] = {
     val detected = causes(error).flatMap(causeFailure.lift).toSet
-    causePrecedence.find(detected.contains).getOrElse(sdkFailure(error, operation))
+    causePrecedence.find(detected.contains)
   }
 
   def causes(error: Throwable): Iterator[Throwable] =
@@ -71,9 +89,8 @@ private[sso] object SsoSdkErrors {
   private def serviceCode(error: AwsServiceException): Option[String] =
     Option(error.awsErrorDetails()).flatMap(details => Option(details.errorCode()).orElse(oauthCode(details)))
 
-  private def oauthCode(details: AwsErrorDetails): Option[String] = for {
-    body <- Option(details.rawResponse())
-    json <- parse(body.asUtf8String()).toOption
-    code <- json.hcursor.get[String]("error").toOption
-  } yield code
+  final private case class OAuthError(error: String) derives Decoder
+
+  private def oauthCode(details: AwsErrorDetails): Option[String] =
+    Option(details.rawResponse()).flatMap(body => decode[OAuthError](body.asUtf8String()).toOption.map(_.error))
 }

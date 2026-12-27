@@ -2,7 +2,6 @@ package synnks.credenza.sso
 
 import cats.effect.{ IO, Resource }
 import cats.effect.std.Dispatcher
-import cats.syntax.all.*
 import fs2.interop.reactivestreams.{ fromPublisher, StreamUnicastPublisher }
 import org.reactivestreams.Publisher
 import software.amazon.awssdk.core.exception.SdkClientException
@@ -35,11 +34,11 @@ final private[sso] class SsoResponseLimit private (dispatcher: Dispatcher[IO]) e
       fromPublisher[IO, ByteBuffer](source, bufferSize = 1)
         .mapAccumulate(0L)((total, bytes) => (total + bytes.remaining(), bytes))
         .evalMap { case (total, bytes) =>
-          IO.raiseWhen(total > SsoApiClient.MaxResponseBytes)(new SsoResponseLimit.Exceeded)
-            .onError { case error: SsoResponseLimit.Exceeded =>
-              IO.delay(attributes.putAttribute(SsoResponseLimit.exceeded, error))
-            }
-            .as(bytes)
+          if (total <= SsoApiClient.MaxResponseBytes) IO.pure(bytes)
+          else {
+            val error = new SsoResponseLimit.Exceeded
+            IO.delay(attributes.putAttribute(SsoResponseLimit.exceeded, error)) *> IO.raiseError(error)
+          }
         },
       dispatcher
     )
