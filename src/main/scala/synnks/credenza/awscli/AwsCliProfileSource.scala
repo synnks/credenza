@@ -31,9 +31,7 @@ final class AwsCliProfileSource private (locations: IO[Either[ProfileError, AwsC
 }
 
 object AwsCliProfileSource {
-  final case class Locations(configFile: Path, cacheDirectory: Path) {
-    override def toString: String = "Locations(<redacted>)"
-  }
+  final case class Locations(configFile: Path, cacheDirectory: Path)
 
   def host: ProfileSource = new AwsCliProfileSource(hostLocations)
 

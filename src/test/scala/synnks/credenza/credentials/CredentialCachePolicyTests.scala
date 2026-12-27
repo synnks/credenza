@@ -1,6 +1,5 @@
 package synnks.credenza.credentials
 
-import cats.data.NonEmptyChain
 import munit.FunSuite
 import synnks.credenza.TestFixtures.roleCredentials
 import synnks.credenza.config.model.ProfileError
@@ -68,7 +67,7 @@ class CredentialCachePolicyTests extends FunSuite {
           CredentialError.Login(LoginError.ExpiredToken),
           CredentialError.Login(LoginError.NotFound),
           CredentialError.Login(LoginError.Unreadable),
-          CredentialError.Login(LoginError.InvalidRecord(NonEmptyChain.one(LoginError.RecordError.MalformedJson)))
+          CredentialError.Login(LoginError.InvalidRecord)
         )
     ),
     (

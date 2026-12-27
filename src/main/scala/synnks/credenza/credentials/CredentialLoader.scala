@@ -4,5 +4,5 @@ import cats.effect.IO
 import synnks.credenza.model.{ RoleCredentials, SsoRoleSource }
 
 trait CredentialLoader {
-  def load(source: SsoRoleSource): IO[CredentialError.Result[RoleCredentials]]
+  def load(source: SsoRoleSource): IO[Either[CredentialError, RoleCredentials]]
 }

@@ -1,6 +1,5 @@
 package synnks.credenza.credentials
 
-import synnks.credenza.model.RoleCredentials
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 final case class CredentialFailure(profile: ProfileName, session: Option[SessionName], error: CredentialError) {
@@ -12,8 +11,4 @@ final case class CredentialFailure(profile: ProfileName, session: Option[Session
   }
 
   def recovery: CredentialRecovery = CredentialRecovery.from(error)
-}
-
-object CredentialFailure {
-  type Result = Either[CredentialFailure, RoleCredentials]
 }

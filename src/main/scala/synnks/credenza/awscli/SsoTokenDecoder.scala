@@ -1,77 +1,64 @@
 package synnks.credenza.awscli
 
-import cats.data.{ NonEmptyChain, ValidatedNec }
 import cats.syntax.all.*
-import io.circe.{ Json, JsonObject }
-import io.circe.parser.parse
+import io.circe.{ parser, Decoder, Json }
 import synnks.credenza.model.{ LoginError, Region, Secret, SsoLogin, SsoSession, SsoStartUrl }
-import synnks.credenza.model.LoginError.RecordError
+import synnks.credenza.model.LoginError.{ InvalidRecord, SessionMismatch }
 import synnks.credenza.model.SsoLogin.RefreshMaterial
 
 import java.time.{ Instant, OffsetDateTime }
-import scala.util.Try
+import java.time.format.DateTimeParseException
 
 private[awscli] object SsoTokenDecoder {
-  final private class Field[A](val key: String, val decode: String => Option[A])
+  private type Result[A] = Either[LoginError, A]
 
-  private object Fields {
-    val startUrl              = new Field("startUrl", value => SsoStartUrl.from(value).toOption)
-    val region                = new Field("region", value => Region.from(value).toOption)
-    val accessToken           = new Field("accessToken", Secret.from)
-    val expiresAt             = new Field("expiresAt", timestamp)
-    val clientId              = new Field("clientId", Secret.from)
-    val clientSecret          = new Field("clientSecret", Secret.from)
-    val registrationExpiresAt = new Field("registrationExpiresAt", timestamp)
-    val refreshToken          = new Field("refreshToken", Secret.from)
-  }
+  // Either session field can rule out credential reuse even when the rest of the record is malformed.
+  final private case class CachedStartUrl(startUrl: String) derives Decoder
+  final private case class CachedRegion(region: String) derives Decoder
 
-  def decode(text: String, session: SsoSession): Either[LoginError, SsoLogin] =
-    parse(text).toOption
-      .flatMap(_.asObject)
-      .toRight(LoginError.InvalidRecord(NonEmptyChain.one(RecordError.MalformedJson)))
-      .flatMap(fields => decodeRecord(fields, session))
+  final private case class TokenRecord(
+    accessToken: String,
+    expiresAt: String,
+    clientId: Option[String],
+    clientSecret: Option[String],
+    refreshToken: Option[String],
+    registrationExpiresAt: Option[String]
+  ) derives Decoder {
+    def login(session: SsoSession): Result[SsoLogin] =
+      (secret(accessToken), timestamp(expiresAt), refresh)
+        .mapN(SsoLogin(session.startUrl, session.region, _, _, _))
 
-  private def decodeRecord(fields: JsonObject, session: SsoSession): Either[LoginError, SsoLogin] = {
-    val startUrl = required(fields, Fields.startUrl)
-    val region   = required(fields, Fields.region)
-    val mismatch = startUrl.exists(_ != session.startUrl) || region.exists(_ != session.region)
-
-    if (mismatch) Left(LoginError.SessionMismatch)
-    else
+    private def refresh: Result[Option[RefreshMaterial]] =
       (
-        startUrl,
-        region,
-        required(fields, Fields.accessToken),
-        required(fields, Fields.expiresAt),
-        refresh(fields)
-      ).mapN(SsoLogin.apply).toEither.leftMap(LoginError.InvalidRecord.apply)
+        clientId.traverse(secret),
+        clientSecret.traverse(secret),
+        refreshToken.traverse(secret),
+        registrationExpiresAt.traverse(timestamp)
+      ).tupled.map(_.mapN(RefreshMaterial.apply))
+
+    override def toString: String = "TokenRecord(<redacted>)"
   }
 
-  private def refresh(fields: JsonObject): ValidatedNec[RecordError, Option[RefreshMaterial]] =
-    (
-      optional(fields, Fields.clientId),
-      optional(fields, Fields.clientSecret),
-      optional(fields, Fields.refreshToken),
-      optional(fields, Fields.registrationExpiresAt)
-    ).mapN { (clientId, clientSecret, refreshToken, expiresAt) =>
-      (clientId, clientSecret, refreshToken, expiresAt).mapN { (id, secret, token, expiry) =>
-        RefreshMaterial(clientId = id, clientSecret = secret, refreshToken = token, registrationExpiresAt = expiry)
-      }
-    }
+  def decode(text: String, session: SsoSession): Result[SsoLogin] =
+    for {
+      json   <- parser.parse(text).leftMap(_ => InvalidRecord)
+      _      <- validateSession(json, session)
+      record <- json.as[TokenRecord].leftMap(_ => InvalidRecord)
+      login  <- record.login(session)
+    } yield login
 
-  private def required[A](fields: JsonObject, field: Field[A]): ValidatedNec[RecordError, A] =
-    fields(field.key)
-      .toValidNec(RecordError.MissingField(field.key))
-      .andThen(value => decode(value, field))
+  private def validateSession(json: Json, session: SsoSession): Result[Unit] = {
+    val url    = json.as[CachedStartUrl].flatMap(r => SsoStartUrl.from(r.startUrl))
+    val region = json.as[CachedRegion].flatMap(r => Region.from(r.region))
+    if (url.exists(_ != session.startUrl) || region.exists(_ != session.region)) Left(SessionMismatch)
+    else Either.cond(url.isRight && region.isRight, (), InvalidRecord)
+  }
 
-  private def optional[A](fields: JsonObject, field: Field[A]): ValidatedNec[RecordError, Option[A]] =
-    fields(field.key).traverse(value => decode(value, field))
+  private def secret(value: String): Result[Secret] =
+    Secret.from(value).toRight(InvalidRecord)
 
-  private def decode[A](json: Json, field: Field[A]): ValidatedNec[RecordError, A] =
-    json.asString.flatMap(field.decode).toValidNec(RecordError.InvalidField(field.key))
-
-  private def timestamp(value: String): Option[Instant] = {
+  private def timestamp(value: String): Result[Instant] = {
     val iso = if (value.endsWith("UTC")) value.stripSuffix("UTC") + "Z" else value
-    Try(OffsetDateTime.parse(iso).toInstant).toOption
+    Either.catchOnly[DateTimeParseException](OffsetDateTime.parse(iso).toInstant).leftMap(_ => InvalidRecord)
   }
 }

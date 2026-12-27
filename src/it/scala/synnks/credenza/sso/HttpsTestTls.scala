@@ -1,6 +1,6 @@
 package synnks.credenza.sso
 
-import cats.effect.{ Deferred, IO, Resource }
+import cats.effect.{ IO, Resource }
 import cats.effect.std.Dispatcher
 import cats.syntax.all.*
 import com.typesafe.sslconfig.ssl.StringBasedKeyStoreBuilder
@@ -31,7 +31,7 @@ private[sso] object HttpsTestTls extends Assertions {
     acquire: SsoApiClient.Connection => Resource[IO, Either[SetupFailure, A]]
   ): Resource[IO, (A, IO[TransportFailure])] =
     for {
-      failure    <- Resource.eval(Deferred[IO, TransportFailure])
+      failure    <- IO.deferred[TransportFailure].toResource
       dispatcher <- Dispatcher.sequential[IO]
       shared     <- SsoApiClient
                       .connectionWithTransport(

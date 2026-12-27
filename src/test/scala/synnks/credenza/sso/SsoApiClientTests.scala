@@ -1,6 +1,6 @@
 package synnks.credenza.sso
 
-import cats.effect.{ Deferred, IO, Ref, Resource }
+import cats.effect.{ IO, Resource }
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
@@ -14,11 +14,12 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.TestFixtures.{ roleSource, secret, session, valid }
-import synnks.credenza.credentials.RoleRequest
+import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session, valid }
+import synnks.credenza.cache.CaffeineRoleCredentialCache
+import synnks.credenza.credentials.{ CredentialCachePolicy, CredentialError, RoleRequest, SsoCredentialLoader }
 import synnks.credenza.model.*
 import synnks.credenza.model.SsoApiError as Error
-import synnks.credenza.model.SsoApiError.{ ResponseFailure, SetupFailure }
+import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
 import synnks.credenza.model.SsoLogin.RefreshMaterial
 import synnks.credenza.sso.SsoApiClient.RefreshRequest
 
@@ -33,6 +34,7 @@ import java.util.concurrent.{
   TimeUnit
 }
 import java.util.concurrent.atomic.{ AtomicBoolean, AtomicInteger }
+import javax.net.ssl.SSLHandshakeException
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
@@ -131,6 +133,57 @@ class SsoApiClientTests extends CatsEffectSuite {
     }
   }
 
+  test("classify synchronous transport failures and preserve unrelated request defects") {
+    val tls    = new SSLHandshakeException("synthetic-secret")
+    val defect = new IllegalStateException("synthetic defect", tls)
+    val broken = refreshClient(_ => CompletableFuture.failedFuture(defect))
+    for {
+      _ <- assertIO(refreshClient(_ => throw new IOException(tls))(material), Left(Error.TlsRejected))
+      _ <- assertIO(broken(material).attempt, Left(defect))
+    } yield ()
+  }
+
+  List(false, true).foreach { wrapped =>
+    val kind = if (wrapped) "SDK-wrapped" else "direct"
+    test(s"$kind connection failures use cached credentials during cooldown; TLS failures invalidate them") {
+      TestControl.executeEmbed {
+        def failed(cause: IOException): CompletableFuture[GetRoleCredentialsResponse] =
+          CompletableFuture.failedFuture(if (wrapped) SdkClientException.create("synthetic failure", cause) else cause)
+
+        val policy  = CredentialCachePolicy.default
+        val expiry  = Instant.EPOCH.plusNanos(policy.renewBefore.toNanos)
+        val initial = GetRoleCredentialsResponse
+          .builder()
+          .roleCredentials(role.toBuilder.expiration(expiry.toEpochMilli).build())
+          .build()
+        val calls   = new AtomicInteger
+        val api     = roleClient { _ =>
+          calls.incrementAndGet() match {
+            case 1 => CompletableFuture.completedFuture(initial)
+            case 2 => failed(new IOException("synthetic failure"))
+            case _ => failed(new SSLHandshakeException("synthetic failure"))
+          }
+        }
+        val login   = SsoLogin(session.startUrl, session.region, secret("synthetic-access"), expiry, None)
+        val loader  =
+          new SsoCredentialLoader(_ => IO.pure(Right(login)), _ => Resource.pure(Right(api)), IO.realTimeInstant)
+        CaffeineRoleCredentialCache.resource(loader, policy).use { cache =>
+          val load     = cache.get(roleSource)
+          val expected = Right(roleCredentials(expiry))
+          for {
+            _ <- assertIO(load, expected)
+            _ <- assertIO(load, expected)
+            _ <- IO.sleep(policy.retryDelay - 1.nano)
+            _ <- assertIO(load, expected)
+            _  = assertEquals(calls.get(), 2)
+            _ <- IO.sleep(1.nano)
+            _ <- assertIO(load, Left(CredentialError.Api(Operation.GetRoleCredentials, Error.TlsRejected)))
+          } yield assertEquals(calls.get(), 3)
+        }
+      }
+    }
+  }
+
   test("cancel the SDK future when the Cats Effect caller is canceled") {
     val started = new CountDownLatch(1)
     val pending = new CompletableFuture[CreateTokenResponse]
@@ -159,13 +212,9 @@ class SsoApiClientTests extends CatsEffectSuite {
       val canceled = new CompletableFuture[CreateTokenResponse]
       canceled.cancel(false)
       for {
-        handled   <- Ref.of[IO, Boolean](false)
-        _         <- IO.uncancelable { _ =>
-                       interceptIO[CancellationException](refreshClient(_ => canceled)(material)) *> handled.set(
-                         true
-                       )
-                     }.start
-                       .flatMap(_.join)
+        handled   <- IO.ref(false)
+        check      = interceptIO[CancellationException](refreshClient(_ => canceled)(material)) *> handled.set(true)
+        _         <- check.uncancelable.start.flatMap(_.join)
         completed <- handled.get
       } yield assert(completed)
     }
@@ -234,7 +283,7 @@ class SsoApiClientTests extends CatsEffectSuite {
     val opened = new AtomicInteger
     val closed = new AtomicInteger
     for {
-      ready   <- Deferred[IO, Unit]
+      ready   <- IO.deferred[Unit]
       fiber   <-
         SsoApiClient
           .connectionWithTransport(transport(opened, closed), 30.seconds)
@@ -310,7 +359,7 @@ class SsoApiClientTests extends CatsEffectSuite {
 
   test("unexpected setup defects stay failed effects") {
     val defect = new UnsupportedOperationException("synthetic-secret")
-    val broken = Resource.eval(IO.raiseError[SdkAsyncHttpClient](defect))
+    val broken = IO.raiseError[SdkAsyncHttpClient](defect).toResource
     interceptIO[UnsupportedOperationException](
       SsoApiClient.roleClientsWithTransport(broken, 30.seconds).use(_ => IO.unit)
     ).map(error => assert(error eq defect))

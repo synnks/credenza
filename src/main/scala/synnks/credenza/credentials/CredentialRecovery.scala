@@ -19,8 +19,8 @@ object CredentialRecovery {
   private def fromLogin(error: LoginError): CredentialRecovery = {
     import LoginError.*
     error match {
-      case SessionMismatch                                         => CheckConfiguration
-      case NotFound | Unreadable | ExpiredToken | InvalidRecord(_) => ReloadLogin
+      case SessionMismatch                                      => CheckConfiguration
+      case NotFound | Unreadable | ExpiredToken | InvalidRecord => ReloadLogin
     }
   }
 

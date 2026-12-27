@@ -1,6 +1,7 @@
 package synnks.credenza.cache
 
-import cats.effect.{ Deferred, IO, Ref, Resource }
+import cats.effect.{ IO, Resource }
+import cats.effect.std.CountDownLatch
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
@@ -15,9 +16,9 @@ class CaffeineCacheTests extends CatsEffectSuite {
       } across cancellation and publish the replacement before returning") {
       TestControl.executeEmbed {
         for {
-          started <- Deferred[IO, Unit]
-          release <- Deferred[IO, Unit]
-          calls   <- Ref.of[IO, Int](0)
+          started <- IO.deferred[Unit]
+          release <- IO.deferred[Unit]
+          calls   <- IO.ref(0)
           load     = (key: String, previous: Option[Int]) =>
                        if (key == "other") IO.pure(3)
                        else if (refreshing && previous.isEmpty) IO.pure(1)
@@ -49,8 +50,8 @@ class CaffeineCacheTests extends CatsEffectSuite {
     test(s"shutdown finalizes a pending ${if (refreshing) "renewal" else "load"} before releasing dependencies") {
       TestControl.executeEmbed {
         for {
-          started       <- Deferred[IO, Unit]
-          stopped       <- Ref.of[IO, Boolean](false)
+          started       <- IO.deferred[Unit]
+          stopped       <- IO.ref(false)
           load           = (_: String, previous: Option[Int]) =>
                              if (refreshing && previous.isEmpty) IO.pure(1)
                              else (started.complete(()).void *> IO.never[Int]).onCancel(stopped.set(true))
@@ -72,7 +73,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
   test("unexpected loader defects are sanitized and a later request can retry immediately") {
     TestControl.executeEmbed {
       for {
-        calls <- Ref.of[IO, Int](0)
+        calls <- IO.ref(0)
         load   = (_: String, _: Option[Int]) =>
                    calls.getAndUpdate(_ + 1).flatMap {
                      case 0 => IO.raiseError[Int](new IllegalStateException("synthetic-secret"))
@@ -96,7 +97,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
   test("a self-canceled loader releases waiters and permits a new attempt") {
     TestControl.executeEmbed {
       for {
-        calls <- Ref.of[IO, Int](0)
+        calls <- IO.ref(0)
         load   = (_: String, _: Option[Int]) =>
                    calls.getAndUpdate(_ + 1).flatMap {
                      case 0 => IO.canceled *> IO.never[Int]
@@ -119,12 +120,10 @@ class CaffeineCacheTests extends CatsEffectSuite {
   test("a canceled load terminates even when its caller masks cancellation") {
     TestControl.executeEmbed {
       for {
-        handled   <- Ref.of[IO, Boolean](false)
+        handled   <- IO.ref(false)
         _         <- CaffeineCache.resource[String, Int]((_, _) => IO.canceled *> IO.pure(0), 16).use { cache =>
-                       IO.uncancelable { _ =>
-                         interceptIO[CancellationException](cache.get("role", _ => false)) *> handled.set(true)
-                       }.start
-                         .flatMap(_.join)
+                       val check = interceptIO[CancellationException](cache.get("role", _ => false)) *> handled.set(true)
+                       check.uncancelable.start.flatMap(_.join)
                      }
         completed <- handled.get
       } yield assert(completed)
@@ -132,22 +131,20 @@ class CaffeineCacheTests extends CatsEffectSuite {
   }
 
   test("parallel callers share a pending replacement on the real IO runtime") {
+    val participants = 64
     for {
-      calls    <- Ref.of[IO, Int](0)
-      arrivals <- Ref.of[IO, Int](0)
-      release  <- Deferred[IO, Unit]
+      calls    <- IO.ref(0)
+      arrivals <- CountDownLatch[IO](participants)
       _        <- CaffeineCache
                     .resource[String, Int](
-                      (_, previous) => if (previous.isEmpty) IO.pure(1) else calls.update(_ + 1) *> release.get.as(2),
+                      (_, previous) => if (previous.isEmpty) IO.pure(1) else calls.update(_ + 1) *> arrivals.await.as(2),
                       16
                     )
                     .use { cache =>
-                      val resolve =
-                        arrivals.updateAndGet(_ + 1).flatMap(count => release.complete(()).void.whenA(count == 64)) *>
-                          cache.get("role", _ == 1)
+                      val resolve = arrivals.release *> cache.get("role", _ == 1)
                       for {
                         _       <- cache.get("role", _ => false)
-                        results <- List.fill(64)(resolve).parSequence
+                        results <- List.fill(participants)(resolve).parSequence
                         total   <- calls.get
                       } yield {
                         assert(results.forall(_ == 2))

@@ -2,7 +2,6 @@ package synnks.credenza.credentials
 
 import cats.data.EitherT
 import cats.effect.IO
-import synnks.credenza.credentials.CredentialError.Result
 import synnks.credenza.model.*
 import synnks.credenza.model.SsoApiError.{ Operation, SetupFailure }
 
@@ -13,7 +12,7 @@ final class SsoCredentialLoader(
   clients: RoleRequest.ForRegion,
   now: IO[Instant]
 ) extends CredentialLoader {
-  def load(source: SsoRoleSource): IO[Result[RoleCredentials]] = {
+  def load(source: SsoRoleSource): IO[Either[CredentialError, RoleCredentials]] = {
     val result = for {
       login <- EitherT(readLogin(source)).leftMap[CredentialError](CredentialError.Login.apply)
       _     <- usableToken(login)
@@ -32,7 +31,7 @@ final class SsoCredentialLoader(
     source: SsoRoleSource,
     login: SsoLogin,
     client: Either[SetupFailure, RoleRequest]
-  ): IO[Result[RoleCredentials]] = {
+  ): IO[Either[CredentialError, RoleCredentials]] = {
     val result = for {
       api   <- EitherT.fromEither[IO](client).leftMap[CredentialError](CredentialError.ClientSetup.apply)
       token <- usableToken(login)

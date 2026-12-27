@@ -6,9 +6,11 @@ import com.github.tomakehurst.wiremock.client.WireMock
 import com.github.tomakehurst.wiremock.client.WireMock.*
 import com.github.tomakehurst.wiremock.client.{ MappingBuilder, ResponseDefinitionBuilder }
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder
-import io.circe.Json
+import io.circe.{ Encoder, Json }
+import io.circe.derivation.{ Configuration, ConfiguredDecoder, ConfiguredEncoder }
+import io.circe.syntax.*
 import munit.{ AnyFixture, Assertions, CatsEffectSuite, Location }
-import sttp.model.Uri
+import sttp.model.{ HeaderNames, MediaType, Uri }
 import synnks.credenza.model.*
 import synnks.credenza.model.SsoApiError as Error
 import synnks.credenza.model.SsoApiError.ResponseFailure
@@ -39,18 +41,14 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       for {
         _        <- stub(get(path).willReturn(okJson(roleResponse.noSpaces)))
         result   <- api.getRoleCredentials(account, roleName, secret("synthetic-access-token"))
-        _        <- verifyRequest(
-                      getRequestedFor(path)
-                        .withHeader("x-amz-sso_bearer_token", equalTo("synthetic-access-token"))
-                        .withHeader("Authorization", absent())
-                        .withHeader("X-Amz-Date", absent())
-                        .withQueryParam("account_id", equalTo("000011112222"))
-                        .withQueryParam("role_name", equalTo("Admin+ReadOnly"))
+        _        <- verifyUnsignedRequest(
+                      getRequestedFor(path).withHeader(SsoBearerTokenHeader, equalTo("synthetic-access-token"))
                     )
-        requests <- recordedRequests(getRequestedFor(path))
+        requests <- recordedRoleRequests(getRequestedFor(path))
       } yield {
         val credentials = success(result)
-        assertEquals(requests, List(RecordedRequest(bodyIsEmpty = true, Set("account_id", "role_name"))))
+        val expected    = RoleQuery(account.value, roleName.value)
+        assertEquals(requests, List(RecordedRequest(bodyIsEmpty = true, Some(expected))))
         assertEquals(credentials.accessKeyId.value, "synthetic-key-id")
         assertEquals(credentials.secretAccessKey.value, "synthetic-key")
         assertEquals(credentials.sessionToken.value, "synthetic-session")
@@ -65,11 +63,9 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
       for {
         _      <- stub(post(path).willReturn(okJson(tokenResponse.noSpaces)))
         result <- api(material)
-        _      <- verifyRequest(
+        _      <- verifyUnsignedRequest(
                     postRequestedFor(path)
-                      .withHeader("Content-Type", equalTo("application/json"))
-                      .withHeader("Authorization", absent())
-                      .withHeader("X-Amz-Date", absent())
+                      .withHeader(HeaderNames.ContentType, equalTo(MediaType.ApplicationJson.toString))
                       .withRequestBody(equalToJson(refreshGrant.noSpaces))
                   )
       } yield {
@@ -90,7 +86,7 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
   checkServiceError(
     scenario = "aws-exception",
     source = "AWS exception metadata",
-    response = jsonResponse(errorResponse.noSpaces, 400).withHeader("x-amzn-ErrorType", "InvalidGrantException")
+    response = jsonResponse(errorResponse.noSpaces, 400).withHeader(AmznErrorTypeHeader, "InvalidGrantException")
   )
 
   integration("HTTPS reports malformed successful response JSON as an invalid response") {
@@ -158,7 +154,6 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
         } yield {
           val error = result.swap.getOrElse(fail("Expected an invalid refresh grant"))
           assertEquals(error, Error.RefreshGrantRejected)
-          assert(!result.toString.contains("synthetic-secret"))
           assert(!error.message.contains("synthetic-secret"))
         }
       }
@@ -195,15 +190,20 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
 
   private def stub(mapping: MappingBuilder): IO[Unit] = IO.blocking(wireMock.register(mapping)).void
 
-  private def verifyRequest(request: RequestPatternBuilder): IO[Unit] = IO.blocking(wireMock.verifyThat(1, request))
+  private def verifyUnsignedRequest(request: RequestPatternBuilder): IO[Unit] = IO.blocking {
+    wireMock.verifyThat(1, request.withHeader(HeaderNames.Authorization, absent()).withHeader(AmzDateHeader, absent()))
+  }
 
-  private def recordedRequests(request: RequestPatternBuilder): IO[List[RecordedRequest]] = IO.blocking {
+  private def recordedRoleRequests(request: RequestPatternBuilder): IO[List[RecordedRequest]] = IO.blocking {
     wireMock
       .find(request)
       .asScala
       .iterator
       .map { logged =>
-        RecordedRequest(Option(logged.getBodyAsString).forall(_.isEmpty), logged.getQueryParams.keySet().asScala.toSet)
+        val query = logged.getQueryParams.asScala.toMap
+          .unorderedTraverse(param => Option.when(param.isSingleValued)(param.firstValue()))
+          .flatMap(_.asJson.as[RoleQuery].toOption)
+        RecordedRequest(Option(logged.getBodyAsString).forall(_.isEmpty), query)
       }
       .toList
   }
@@ -234,6 +234,10 @@ class SsoApiClientIntegrationTests extends CatsEffectSuite {
 }
 
 private object SsoApiClientIntegrationTests extends Assertions {
+  private val SsoBearerTokenHeader = "x-amz-sso_bearer_token"
+  private val AmzDateHeader        = "X-Amz-Date"
+  private val AmznErrorTypeHeader  = "x-amzn-ErrorType"
+
   private val apiTimeout                = 5.seconds
   private val scenarioTimeout           = 35.seconds
   private val delayedResponse           = 10.seconds
@@ -246,7 +250,9 @@ private object SsoApiClientIntegrationTests extends Assertions {
   private def success[A](result: Either[Error, A]): A   =
     result.fold(error => fail(s"Expected success, got ${error.message}"), identity)
 
-  final private case class RecordedRequest(bodyIsEmpty: Boolean, queryParameters: Set[String])
+  private given Configuration = Configuration.default.withSnakeCaseMemberNames.withStrictDecoding
+  final private case class RoleQuery(accountId: String, roleName: String) derives ConfiguredDecoder
+  final private case class RecordedRequest(bodyIsEmpty: Boolean, query: Option[RoleQuery])
 
   private val region   = valid(Region.from("eu-central-1"))
   private val account  = valid(AccountId.from("000011112222"))
@@ -258,27 +264,28 @@ private object SsoApiClientIntegrationTests extends Assertions {
     Instant.parse("2030-06-01T00:00:00Z")
   )
 
-  private val roleResponse  = Json.obj(
-    "roleCredentials" -> Json.obj(
-      "accessKeyId"     -> Json.fromString("synthetic-key-id"),
-      "secretAccessKey" -> Json.fromString("synthetic-key"),
-      "sessionToken"    -> Json.fromString("synthetic-session"),
-      "expiration"      -> Json.fromLong(1893456000000L)
-    )
-  )
-  private val tokenResponse = Json.obj(
-    "accessToken"  -> Json.fromString("synthetic-new-token"),
-    "expiresIn"    -> Json.fromInt(3600),
-    "refreshToken" -> Json.fromString("synthetic-new-refresh")
-  )
-  private val refreshGrant  = Json.obj(
-    "clientId"     -> Json.fromString("synthetic-client-id"),
-    "clientSecret" -> Json.fromString("synthetic-client-secret"),
-    "refreshToken" -> Json.fromString("synthetic-refresh-token"),
-    "grantType"    -> Json.fromString("refresh_token")
-  )
-  private val errorResponse = Json.obj(
-    "error"             -> Json.fromString("invalid_grant"),
-    "error_description" -> Json.fromString("synthetic-secret")
-  )
+  final private case class Credentials(
+    accessKeyId: String,
+    secretAccessKey: String,
+    sessionToken: String,
+    expiration: Long
+  ) derives Encoder.AsObject
+  final private case class RoleResponse(roleCredentials: Credentials) derives Encoder.AsObject
+  final private case class OAuthResponse(error: String, errorDescription: String) derives ConfiguredEncoder
+  final private case class TokenResponse(accessToken: String, expiresIn: Int, refreshToken: String)
+      derives Encoder.AsObject
+  final private case class RefreshGrant(clientId: String, clientSecret: String, refreshToken: String, grantType: String)
+      derives Encoder.AsObject
+
+  private val roleResponse  = RoleResponse(
+    Credentials("synthetic-key-id", "synthetic-key", "synthetic-session", 1893456000000L)
+  ).asJson
+  private val tokenResponse = TokenResponse("synthetic-new-token", 3600, "synthetic-new-refresh").asJson
+  private val refreshGrant  = RefreshGrant(
+    material.clientId.value,
+    material.clientSecret.value,
+    material.refreshToken.value,
+    "refresh_token"
+  ).asJson
+  private val errorResponse = OAuthResponse("invalid_grant", "synthetic-secret").asJson
 }

@@ -19,7 +19,3 @@ enum CredentialError {
     case ExpiredCredentials    => "The resolved role credentials have expired."
   }
 }
-
-object CredentialError {
-  type Result[A] = Either[CredentialError, A]
-}

@@ -1,6 +1,6 @@
 package synnks.credenza.sso
 
-import cats.effect.{ Deferred, IO }
+import cats.effect.IO
 import cats.syntax.all.*
 import fs2.Stream
 import fs2.interop.reactivestreams.*
@@ -28,7 +28,7 @@ class SsoResponseLimitTests extends CatsEffectSuite {
 
   test("cancel upstream without pulling the tail when a response crosses the limit") {
     for {
-      canceled <- Deferred[IO, Unit]
+      canceled <- IO.deferred[Unit]
       source    = (Stream(ByteBuffer.allocate(SsoApiClient.MaxResponseBytes), ByteBuffer.allocate(1)).covary[IO] ++
                     Stream.eval(IO(fail("Response tail must not be pulled"))))
                     .onFinalize(canceled.complete(()).void)
@@ -64,7 +64,7 @@ class SsoResponseLimitTests extends CatsEffectSuite {
 
   test("propagate downstream cancellation without reading ahead") {
     for {
-      canceled <- Deferred[IO, Unit]
+      canceled <- IO.deferred[Unit]
       first     = ByteBuffer.allocate(1)
       source    = (Stream.emit(first) ++ Stream.eval(IO(fail("Response tail must not be pulled"))))
                     .onFinalize(canceled.complete(()).void)

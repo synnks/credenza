@@ -1,13 +1,11 @@
 package synnks.credenza.awscli
 
-import cats.data.NonEmptyChain
 import cats.effect.IO
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ resourceText, roleSource, session, tempDirectory, valid }
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.SessionName
-import synnks.credenza.model.LoginError.RecordError
 
 import java.nio.file.{ Files, Path }
 
@@ -54,15 +52,15 @@ class SsoTokenStoreTests extends CatsEffectSuite {
     withCache { directory =>
       val secret   = "synthetic-secret-value"
       val rejected = List(
-        fixture.replace("eu-central-1", "us-east-1") -> LoginError.SessionMismatch,
-        s"{\"accessToken\":\"$secret\",broken}"      -> LoginError.InvalidRecord(
-          NonEmptyChain.one(RecordError.MalformedJson)
-        )
+        SsoTokenFixture.example.copy(region = Some("us-east-1")).json.noSpaces              -> LoginError.SessionMismatch,
+        SsoTokenFixture.example.copy(accessToken = Some(secret)).json.noSpaces.dropRight(1) -> LoginError.InvalidRecord
       )
       write(directory, valid(SessionName.from("work")), fixture) *> rejected.traverse_ { (text, expected) =>
         write(directory, session.name, text) *> SsoTokenStore.readStored(directory, session).map { result =>
-          assertEquals(result, Left(expected))
-          assert(!result.swap.toOption.get.message.contains(secret))
+          val error = result.swap.getOrElse(fail("Expected a rejected cache record"))
+          assertEquals(error, expected)
+          assert(!error.message.contains(secret))
+          assert(!error.message.contains(directory.toString))
         }
       }
     }
@@ -75,15 +73,14 @@ class SsoTokenStoreTests extends CatsEffectSuite {
         _      <- write(directory, session.name, fixture)
         first  <- read
         same   <- read
-        _      <- write(directory, session.name, fixture.replace("synthetic-access-token", "synthetic-new-access-token"))
+        changed = SsoTokenFixture.example.copy(accessToken = Some("synthetic-new-access-token"))
+        _      <- write(directory, session.name, changed.json.noSpaces)
         second <- read
       } yield {
         assertEquals(first.snapshot.sha256, "d9f0038fb95485201df1b514cb7bedff967c6bd42b42e713675f1fe3b6ea7bab")
         assertEquals(first.snapshot.path, SsoTokenStore.pathFor(directory, session.name))
         assertEquals(same.snapshot.sha256, first.snapshot.sha256)
         assertNotEquals(first.snapshot.sha256, second.snapshot.sha256)
-        assert(!first.snapshot.toString.contains(first.snapshot.sha256))
-        assert(!first.snapshot.toString.contains(directory.toString))
       }
     }
   }

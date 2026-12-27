@@ -73,7 +73,7 @@ Any process that can reach the socket can request credentials for any AWS profil
 
 ## Troubleshooting
 
-- **Login expired.** Run `aws sso login --sso-session <session-name>` with the session named in the error, then retry the original command.
+- **Expired or invalid login.** Run `aws sso login --sso-session <session-name>` with the session named in the error, then retry.
 - **Broker unavailable or socket already in use.** Check whether `serve` is already running and whether the client uses its socket.
   If a crash leaves a socket file behind, confirm no broker is using it before removing the file and restarting `serve`.
 - **Wrong account or role.** Check the profile name passed to `credential-process` and its account and role settings in the config used by `serve`.
