@@ -8,6 +8,4 @@ final private[sso] case class HttpsTestConnection(
   adminHost: String,
   adminPort: Int,
   caPem: String
-) {
-  override def toString: String = "HttpsTestConnection(<redacted>)"
-}
+)

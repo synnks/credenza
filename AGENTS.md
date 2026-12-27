@@ -8,7 +8,11 @@ The [README](README.md) describes the user-facing contract. Update it and the af
 - Recheck expiry just before `credential-process` writes JSON: a credential can expire in transit. Expired replies fail with empty stdout.
 - Unlink a socket only if it still matches the identity captured after binding. Leave the path alone when ownership is uncertain so cleanup cannot remove another broker's socket.
 - Share credential loads by resolved role source. A client timeout must not cancel a load that other requests can still use.
-- Use synthetic fixtures and keep credentials and raw AWS configuration out of diagnostics.
+- Use synthetic test fixtures.
+- Construct logs and error messages from explicitly selected safe fields.
+  Never expose credentials or raw AWS configuration.
+- Derive all Circe codecs from case classes and sealed ADTs.
+  Validate domain values separately and avoid string-keyed JSON access in production and tests.
 
 ## Ownership
 

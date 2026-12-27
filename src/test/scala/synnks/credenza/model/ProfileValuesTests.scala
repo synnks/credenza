@@ -4,8 +4,6 @@ import munit.FunSuite
 import synnks.credenza.TestFixtures.{ roleSource, secret, valid }
 import ConfigNames.{ ProfileName, SessionName }
 
-import java.nio.file.Path
-
 class ProfileValuesTests extends FunSuite {
   test("account IDs preserve leading zeroes and require twelve ASCII digits") {
     assertEquals(AccountId.from("000011112222").map(_.value), Right("000011112222"))
@@ -97,16 +95,10 @@ class ProfileValuesTests extends FunSuite {
     changed.foreach(source => assertNotEquals(source, roleSource))
   }
 
-  test("redact sensitive values and source paths in diagnostics") {
-    val token  = secret("synthetic-secret")
-    val url    = valid(SsoStartUrl.from("https://example.awsapps.com/start?value=synthetic-query"))
-    val source = roleSource.copy(
-      cacheDirectory = Path.of("synthetic-private-path"),
-      session = roleSource.session.copy(startUrl = url)
-    )
+  test("secrets and SSO URL queries stay private") {
+    val token = secret("synthetic-secret")
+    val url   = valid(SsoStartUrl.from("https://example.awsapps.com/start?value=synthetic-query"))
     assert(!token.toString.contains(token.value))
     assert(!url.toString.contains("synthetic-query"))
-    assert(!source.toString.contains("synthetic-private-path"))
-    assert(!source.toString.contains("synthetic-query"))
   }
 }

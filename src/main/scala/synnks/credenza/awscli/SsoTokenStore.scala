@@ -13,9 +13,7 @@ import java.io.IOException
 import java.security.MessageDigest
 
 object SsoTokenStore {
-  final private[awscli] case class Snapshot(path: Path, sha256: String) {
-    override def toString: String = "Snapshot(<redacted>)"
-  }
+  final private[awscli] case class Snapshot(path: Path, sha256: String)
 
   final private[awscli] case class Stored(token: SsoLogin, snapshot: Snapshot)
 
