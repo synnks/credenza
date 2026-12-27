@@ -1,23 +1,19 @@
 package synnks.credenza.model
 
+import io.github.iltotore.iron.RefinedType
+import io.github.iltotore.iron.constraint.any.DescribedAs
+import io.github.iltotore.iron.constraint.string.Match
+
 object ConfigNames {
-  private def isIdentifier(value: String): Boolean = value.matches("[A-Za-z0-9_/.%@:+-]+")
+  private type Identifier   = DescribedAs[Match["[A-Za-z0-9_/.%@:+-]+"], "a nonempty AWS profile or session identifier"]
+  private[model] type Token = DescribedAs[
+    Match["[^\\p{javaWhitespace}\\p{javaISOControl}]+"],
+    "a nonempty value without whitespace or control characters"
+  ]
 
-  opaque type ProfileName = String
+  type ProfileName = ProfileName.T
+  object ProfileName extends RefinedType[String, Identifier]
 
-  object ProfileName {
-    def from(value: String): Either[ValueError, ProfileName] =
-      Either.cond(isIdentifier(value), value, ValueError.InvalidIdentifier)
-
-    extension (name: ProfileName) def value: String = name
-  }
-
-  opaque type SessionName = String
-
-  object SessionName {
-    def from(value: String): Either[ValueError, SessionName] =
-      Either.cond(isIdentifier(value), value, ValueError.InvalidIdentifier)
-
-    extension (name: SessionName) def value: String = name
-  }
+  type SessionName = SessionName.T
+  object SessionName extends RefinedType[String, Identifier]
 }

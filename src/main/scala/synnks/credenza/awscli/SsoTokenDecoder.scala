@@ -49,7 +49,7 @@ private[awscli] object SsoTokenDecoder {
 
   private def validateSession(json: Json, session: SsoSession): Result[Unit] = {
     val url    = json.as[CachedStartUrl].flatMap(r => SsoStartUrl.from(r.startUrl))
-    val region = json.as[CachedRegion].flatMap(r => Region.from(r.region))
+    val region = json.as[CachedRegion].flatMap(r => Region.either(r.region))
     if (url.exists(_ != session.startUrl) || region.exists(_ != session.region)) Left(SessionMismatch)
     else Either.cond(url.isRight && region.isRight, (), InvalidRecord)
   }

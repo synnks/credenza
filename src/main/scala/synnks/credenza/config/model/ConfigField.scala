@@ -1,24 +1,24 @@
 package synnks.credenza.config.model
 
-import synnks.credenza.model.{ AccountId, Region as DomainRegion, RoleName, SsoStartUrl as StartUrl, ValueError }
+import synnks.credenza.model.{ AccountId, Region as DomainRegion, RoleName, SsoStartUrl as StartUrl }
 import synnks.credenza.model.ConfigNames.SessionName
 
 sealed abstract class ConfigField(val key: String)
 
 object ConfigField {
-  sealed abstract class Field[A](key: String, private[config] val decode: String => Either[ValueError, A])
+  sealed abstract class Field[A](key: String, private[config] val decode: String => Either[String, A])
       extends ConfigField(key)
 
-  case object SsoSession   extends Field[SessionName]("sso_session", SessionName.from)
-  case object SsoAccountId extends Field[AccountId]("sso_account_id", AccountId.from)
-  case object SsoRoleName  extends Field[RoleName]("sso_role_name", RoleName.from)
-  case object Region       extends Field[DomainRegion]("region", DomainRegion.from)
+  case object SsoSession   extends Field[SessionName]("sso_session", SessionName.either)
+  case object SsoAccountId extends Field[AccountId]("sso_account_id", AccountId.either)
+  case object SsoRoleName  extends Field[RoleName]("sso_role_name", RoleName.either)
+  case object Region       extends Field[DomainRegion]("region", DomainRegion.either)
   case object SsoStartUrl  extends Field[StartUrl]("sso_start_url", StartUrl.from)
-  case object SsoRegion    extends Field[DomainRegion]("sso_region", DomainRegion.from)
+  case object SsoRegion    extends Field[DomainRegion]("sso_region", DomainRegion.either)
 
-  case object CredenzaSsoSession extends Field[SessionName]("credenza_sso_session", SessionName.from)
-  case object CredenzaAccountId  extends Field[AccountId]("credenza_sso_account_id", AccountId.from)
-  case object CredenzaRoleName   extends Field[RoleName]("credenza_sso_role_name", RoleName.from)
+  case object CredenzaSsoSession extends Field[SessionName]("credenza_sso_session", SessionName.either)
+  case object CredenzaAccountId  extends Field[AccountId]("credenza_sso_account_id", AccountId.either)
+  case object CredenzaRoleName   extends Field[RoleName]("credenza_sso_role_name", RoleName.either)
 
   case object AccessKeyId          extends ConfigField("aws_access_key_id")
   case object SecretAccessKey      extends ConfigField("aws_secret_access_key")

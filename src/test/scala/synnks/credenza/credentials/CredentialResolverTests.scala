@@ -4,7 +4,7 @@ import cats.effect.{ Clock, IO }
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
-import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, session, valid }
+import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, session }
 import synnks.credenza.cache.CaffeineRoleCredentialCache
 import synnks.credenza.config.model.ProfileError
 import synnks.credenza.model.*
@@ -15,10 +15,10 @@ import java.time.Instant
 import scala.concurrent.duration.*
 
 class CredentialResolverTests extends CatsEffectSuite {
-  private val name    = valid(ProfileName.from("staging"))
-  private val alias   = valid(ProfileName.from("alias"))
+  private val name    = ProfileName("staging")
+  private val alias   = ProfileName("alias")
   private val source  = roleSource
-  private val changed = source.copy(accountId = valid(AccountId.from("111122223333")))
+  private val changed = source.copy(accountId = AccountId("111122223333"))
   private val first   = roleCredentials(Instant.EPOCH.plusSeconds(3600))
   private val next    = first.copy(expiration = Instant.EPOCH.plusSeconds(7200))
 

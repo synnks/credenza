@@ -1,10 +1,6 @@
 package synnks.credenza.model
 
-opaque type RoleName = String
+import io.github.iltotore.iron.RefinedType
 
-object RoleName {
-  def from(value: String): Either[ValueError, RoleName] =
-    Either.cond(value.nonEmpty && !value.exists(c => c.isWhitespace || c.isControl), value, ValueError.InvalidRoleName)
-
-  extension (name: RoleName) def value: String = name
-}
+type RoleName = RoleName.T
+object RoleName extends RefinedType[String, ConfigNames.Token]

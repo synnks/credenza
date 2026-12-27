@@ -3,7 +3,7 @@ package synnks.credenza.awscli
 import cats.effect.IO
 import cats.syntax.all.*
 import munit.CatsEffectSuite
-import synnks.credenza.TestFixtures.{ resourceText, roleSource, session, tempDirectory, valid }
+import synnks.credenza.TestFixtures.{ resourceText, roleSource, session, tempDirectory }
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.SessionName
 
@@ -20,7 +20,7 @@ class SsoTokenStoreTests extends CatsEffectSuite {
 
   test("derive the exact CLI filename by SHA-1 of the session name") {
     val directory = Path.of("cache")
-    val name      = valid(SessionName.from("abc"))
+    val name      = SessionName("abc")
     assertEquals(SsoTokenStore.defaultDirectory(Path.of("home")), Path.of("home", ".aws", "sso", "cache"))
     assertEquals(
       SsoTokenStore.pathFor(directory, name).getFileName.toString,
@@ -28,13 +28,13 @@ class SsoTokenStoreTests extends CatsEffectSuite {
     )
     assertNotEquals(
       SsoTokenStore.pathFor(directory, session.name),
-      SsoTokenStore.pathFor(directory, valid(SessionName.from("work")))
+      SsoTokenStore.pathFor(directory, SessionName("work"))
     )
   }
 
   test("a deferred load reads only the selected session, not another token with the same start URL") {
     withCache { directory =>
-      val otherSession = session.copy(name = valid(SessionName.from("work")))
+      val otherSession = session.copy(name = SessionName("work"))
       val source       =
         roleSource.copy(cacheDirectory = directory)
       val load         = SsoTokenStore.read(source)
@@ -55,7 +55,7 @@ class SsoTokenStoreTests extends CatsEffectSuite {
         SsoTokenFixture.example.copy(region = Some("us-east-1")).json.noSpaces              -> LoginError.SessionMismatch,
         SsoTokenFixture.example.copy(accessToken = Some(secret)).json.noSpaces.dropRight(1) -> LoginError.InvalidRecord
       )
-      write(directory, valid(SessionName.from("work")), fixture) *> rejected.traverse_ { (text, expected) =>
+      write(directory, SessionName("work"), fixture) *> rejected.traverse_ { (text, expected) =>
         write(directory, session.name, text) *> SsoTokenStore.readStored(directory, session).map { result =>
           val error = result.swap.getOrElse(fail("Expected a rejected cache record"))
           assertEquals(error, expected)

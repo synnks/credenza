@@ -12,6 +12,7 @@ val CirceVersion           = "0.14.17"
 val PureConfigVersion      = "0.17.12"
 val DeclineVersion         = "2.6.2"
 val Fs2Version             = "3.14.0"
+val IronVersion            = "3.4.1"
 val MUnitVersion           = "1.3.7"
 val MUnitScalaCheckVersion = "1.3.1"
 val MUnitCatsEffectVersion = "2.2.1"
@@ -41,6 +42,8 @@ libraryDependencies ++= Seq(
   "org.typelevel"                %% "cats-effect"          % CatsEffectVersion,
   "com.github.ben-manes.caffeine" % "caffeine"             % CaffeineVersion,
   "io.circe"                     %% "circe-parser"         % CirceVersion,
+  "io.github.iltotore"           %% "iron"                 % IronVersion,
+  "io.github.iltotore"           %% "iron-circe"           % IronVersion,
   "com.monovore"                 %% "decline"              % DeclineVersion,
   "co.fs2"                       %% "fs2-reactive-streams" % Fs2Version,
   "org.slf4j"                     % "slf4j-api"            % Slf4jVersion,

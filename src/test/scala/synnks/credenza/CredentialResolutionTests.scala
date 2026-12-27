@@ -11,7 +11,7 @@ import io.netty.handler.codec.http.{ HttpHeaderNames, HttpHeaderValues }
 import munit.CatsEffectSuite
 import software.amazon.awssdk.http.SdkHttpResponse
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
-import synnks.credenza.TestFixtures.{ resourceText, roleSource, tempDirectory, valid }
+import synnks.credenza.TestFixtures.{ resourceText, roleSource, tempDirectory }
 import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenFixture, SsoTokenStore }
 import synnks.credenza.credentials.CredentialCachePolicy
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
@@ -39,7 +39,7 @@ class CredentialResolutionTests extends CatsEffectSuite {
     val locations = AwsCliProfileSource.Locations(root.resolve("config"), root.resolve("cache"))
     Files.writeString(locations.configFile, config + aliases)
     Files.createDirectories(locations.cacheDirectory)
-    val session   = valid(SessionName.from("Work"))
+    val session   = SessionName("Work")
     Files.writeString(SsoTokenStore.pathFor(locations.cacheDirectory, session), token.json.noSpaces)
     locations
   }
@@ -114,8 +114,8 @@ class CredentialResolutionTests extends CatsEffectSuite {
                        )
                        .use { result =>
                          val resolver = result.toOption.getOrElse(fail("Expected resolver"))
-                         val staging  = valid(ProfileName.from("staging"))
-                         val alias    = valid(ProfileName.from("alias"))
+                         val staging  = ProfileName("staging")
+                         val alias    = ProfileName("alias")
                          for {
                            first  <- resolver.resolve(staging)
                            second <- resolver.resolve(alias)

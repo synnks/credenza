@@ -3,7 +3,7 @@ package synnks.credenza.awscli
 import cats.data.NonEmptyChain
 import cats.effect.IO
 import munit.CatsEffectSuite
-import synnks.credenza.TestFixtures.{ resourceText, tempDirectory, valid }
+import synnks.credenza.TestFixtures.{ resourceText, tempDirectory }
 import synnks.credenza.config.model.{ AwsConfigError, ProfileError }
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.ProfileName
@@ -11,7 +11,7 @@ import synnks.credenza.model.ConfigNames.ProfileName
 import java.nio.file.{ Files, Path }
 
 class AwsCliProfileSourceTests extends CatsEffectSuite {
-  private val name   = valid(ProfileName.from("staging"))
+  private val name   = ProfileName("staging")
   private val config = resourceText("aws-config")
 
   private def withConfig[A](use: AwsCliProfileSource.Locations => IO[A]): IO[A] =
@@ -28,7 +28,7 @@ class AwsCliProfileSourceTests extends CatsEffectSuite {
   test("resolve the same role from standard and Credenza profiles without requiring a login") {
     withConfig { location =>
       val profiles     = AwsCliProfileSource(location)
-      val alias        = valid(ProfileName.from("alias"))
+      val alias        = ProfileName("alias")
       val aliasSection = """
                            |[profile alias]
                            |credenza_sso_session = Work
@@ -45,9 +45,9 @@ class AwsCliProfileSourceTests extends CatsEffectSuite {
         changed  <- profiles.resolve(name)
       } yield {
         assertEquals(original.cacheDirectory, location.cacheDirectory.toAbsolutePath)
-        assertEquals(original.session.region, valid(Region.from("eu-central-1")))
+        assertEquals(original.session.region, Region("eu-central-1"))
         assertEquals(same, Right(original))
-        assertEquals(changed, Right(original.copy(accountId = valid(AccountId.from("111122223333")))))
+        assertEquals(changed, Right(original.copy(accountId = AccountId("111122223333"))))
       }
     }
   }

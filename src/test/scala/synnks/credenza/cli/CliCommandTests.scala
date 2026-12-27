@@ -1,13 +1,12 @@
 package synnks.credenza.cli
 
 import munit.FunSuite
-import synnks.credenza.TestFixtures.valid
 import synnks.credenza.model.ConfigNames.ProfileName
 
 import java.nio.file.Path
 
 class CliCommandTests extends FunSuite {
-  private val staging = valid(ProfileName.from("staging"))
+  private val staging = ProfileName("staging")
 
   test("parse the foreground broker and the process client into their command-specific inputs") {
     val serve = List("serve", "--socket", "relative path/broker.sock")

@@ -12,8 +12,8 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 private[credenza] object TestFixtures extends Assertions {
-  def valid[A](result: Either[ValueError, A])(using Location): A =
-    result.fold(error => fail(error.expected), identity)
+  def valid[A](result: Either[String, A])(using Location): A =
+    result.fold(error => fail(error), identity)
 
   def secret(value: String)(using Location): Secret =
     Secret.from(value).getOrElse(fail("Expected a synthetic test secret"))
@@ -22,16 +22,16 @@ private[credenza] object TestFixtures extends Assertions {
     Using.resource(Source.fromResource(name))(_.mkString)
 
   val session: SsoSession = SsoSession(
-    valid(SessionName.from("Work")),
+    SessionName("Work"),
     valid(SsoStartUrl.from("https://example.awsapps.com/start")),
-    valid(Region.from("eu-central-1"))
+    Region("eu-central-1")
   )
 
   val roleSource: SsoRoleSource = SsoRoleSource(
     Path.of("synthetic-cache"),
     session,
-    valid(AccountId.from("000011112222")),
-    valid(RoleName.from("DeveloperAccess"))
+    AccountId("000011112222"),
+    RoleName("DeveloperAccess")
   )
 
   def roleCredentials(expiration: Instant): RoleCredentials =

@@ -14,7 +14,7 @@ import software.amazon.awssdk.services.sso.model.{
 }
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
-import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session, valid }
+import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session }
 import synnks.credenza.cache.CaffeineRoleCredentialCache
 import synnks.credenza.credentials.{ CredentialCachePolicy, CredentialError, RoleRequest, SsoCredentialLoader }
 import synnks.credenza.model.*
@@ -41,7 +41,7 @@ import scala.jdk.CollectionConverters.*
 class SsoApiClientTests extends CatsEffectSuite {
   private val region   = session.region
   private val account  = roleSource.accountId
-  private val roleName = valid(RoleName.from("Admin+ReadOnly"))
+  private val roleName = RoleName("Admin+ReadOnly")
   private val material = RefreshMaterial(
     clientId = secret("synthetic-client-id"),
     clientSecret = secret("synthetic-client-secret"),
@@ -259,7 +259,7 @@ class SsoApiClientTests extends CatsEffectSuite {
             assertEquals(credentials, Left(Error.ConnectionFailed))
             assertEquals(refreshed, Left(Error.ConnectionFailed))
           }
-        } *> connection.role(valid(Region.from("us-east-1"))).use { client =>
+        } *> connection.role(Region("us-east-1")).use { client =>
           acquired(client)
             .getRoleCredentials(account, roleName, secret("synthetic-access-token"))
             .map(result => assertEquals(result, Left(Error.ConnectionFailed)))

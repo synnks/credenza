@@ -15,7 +15,7 @@ private[credenza] enum CliCommand {
 
 private[credenza] object CliCommand {
   private given Argument[ProfileName] = Argument.from("profile") { value =>
-    ProfileName.from(value).leftMap(_ => "Invalid AWS profile name.").toValidatedNel
+    ProfileName.option(value).toValidNel("Invalid AWS profile name.")
   }
 
   private given Argument[Path] = Argument.from("path") { value =>
