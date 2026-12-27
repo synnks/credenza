@@ -1,28 +1,30 @@
 package synnks.credenza.awscli
 
-import io.circe.{ Json, JsonObject }
-import io.circe.parser.parse
+import io.circe.Encoder
+import io.circe.syntax.*
 import munit.FunSuite
 import synnks.credenza.TestFixtures.{ resourceText, secret, session, valid }
+import synnks.credenza.awscli.SsoTokenFixture.example
 import synnks.credenza.model.*
-import synnks.credenza.model.LoginError.RecordError
 
 import java.time.Instant
 
 class SsoTokenDecoderTests extends FunSuite {
-  private val fixture       = resourceText("sso-token.json")
-  private val fixtureFields =
-    parse(fixture).fold(_ => fail("Invalid test fixture"), _.asObject.getOrElse(fail("Expected JSON object")))
+  private val fixture        = resourceText("sso-token.json")
+  private val withoutRefresh = example.copy(
+    clientId = None,
+    clientSecret = None,
+    refreshToken = None,
+    registrationExpiresAt = None
+  )
 
-  private def withFields(update: JsonObject => JsonObject): String = Json.fromJsonObject(update(fixtureFields)).noSpaces
-
-  private def errors(result: Either[LoginError, SsoLogin]): List[RecordError] = result match {
-    case Left(LoginError.InvalidRecord(values)) => values.toNonEmptyList.toList
-    case _                                      => fail("Expected invalid record")
-  }
-
-  private val refreshKeys    = List("clientId", "clientSecret", "refreshToken", "registrationExpiresAt")
-  private val refreshSubsets = (1 to refreshKeys.size).toList.flatMap(size => refreshKeys.combinations(size).toList)
+  private val refreshChanges = List[(SsoTokenFixture, Option[String]) => SsoTokenFixture](
+    (r, v) => r.copy(clientId = v),
+    (r, v) => r.copy(clientSecret = v),
+    (r, v) => r.copy(refreshToken = v),
+    (r, v) => r.copy(registrationExpiresAt = v)
+  )
+  private val refreshSubsets = (1 to refreshChanges.size).toList.flatMap(refreshChanges.combinations(_).toList)
 
   test("decode refreshable CLI tokens and timestamps with UTC and numeric offsets") {
     val token   = SsoTokenDecoder.decode(fixture, session).toOption.getOrElse(fail("Expected cached token"))
@@ -36,14 +38,13 @@ class SsoTokenDecoderTests extends FunSuite {
   }
 
   test("decode a usable token without refresh material, including fractional timestamp and offset") {
-    val text  = """{"startUrl":"https://example.awsapps.com/start","region":"eu-central-1",
-                 |"accessToken":"synthetic-access-token","expiresAt":"2030-05-01T14:00:00.123+02:00"} """.stripMargin
+    val text  = withoutRefresh.copy(expiresAt = Some("2030-05-01T14:00:00.123+02:00")).json.noSpaces
     val token = SsoTokenDecoder.decode(text, session).toOption.getOrElse(fail("Expected cached token"))
     assertEquals(token.expiresAt, Instant.parse("2030-05-01T12:00:00.123Z"))
     assertEquals(token.refresh, None)
   }
 
-  test("any missing refresh field leaves the access token usable") {
+  test("any omitted or null refresh field leaves only the access token usable") {
     val expected = SsoLogin(
       session.startUrl,
       session.region,
@@ -52,13 +53,14 @@ class SsoTokenDecoderTests extends FunSuite {
       None
     )
     refreshSubsets.foreach { missing =>
-      val text = withFields(fields => missing.foldLeft(fields)((record, key) => record.remove(key)))
-      assertEquals(SsoTokenDecoder.decode(text, session), Right(expected))
+      val record = missing.foldLeft(example)((record, change) => change(record, None))
+      assertEquals(SsoTokenDecoder.decode(record.json.noSpaces, session), Right(expected))
+      assertEquals(SsoTokenDecoder.decode(record.asJson.noSpaces, session), Right(expected))
     }
   }
 
   test("expiry is checked at use, and an expired record remains readable for later refresh") {
-    val text  = withFields(_.add("expiresAt", Json.fromString(Instant.EPOCH.toString)))
+    val text  = example.copy(expiresAt = Some(Instant.EPOCH.toString)).json.noSpaces
     val token = SsoTokenDecoder.decode(text, session).toOption.getOrElse(fail("Expected cached token"))
     assertEquals(token.expiresAt, Instant.EPOCH)
     assert(token.isValidAt(token.expiresAt.minusNanos(1)))
@@ -68,66 +70,76 @@ class SsoTokenDecoderTests extends FunSuite {
   test("reject metadata from another session even when the start URL matches") {
     val other    = session.copy(region = valid(Region.from("us-east-1")))
     assertEquals(SsoTokenDecoder.decode(fixture, other), Left(LoginError.SessionMismatch))
-    val wrongUrl = withFields(_.add("startUrl", Json.fromString("https://Example.awsapps.com/start")))
+    val wrongUrl = example.copy(startUrl = Some("https://Example.awsapps.com/start")).json.noSpaces
     assertEquals(SsoTokenDecoder.decode(wrongUrl, session), Left(LoginError.SessionMismatch))
   }
 
   test("confirmed session mismatches take precedence over unrelated invalid fields") {
-    val mismatchedRegion =
-      withFields(_.add("region", Json.fromString("us-east-1")).remove("startUrl").remove("accessToken"))
-    val mismatchedUrl    =
-      withFields(
-        _.add("startUrl", Json.fromString("https://Example.awsapps.com/start"))
-          .add("region", Json.Null)
-          .add("expiresAt", Json.Null)
-      )
-    List(mismatchedRegion, mismatchedUrl).foreach { text =>
+    final case class InvalidRegion(startUrl: String, region: Int) derives Encoder.AsObject
+    final case class InvalidUrl(startUrl: Boolean, region: String) derives Encoder.AsObject
+    val mismatchedRegion = example.copy(region = Some("us-east-1"), startUrl = None, accessToken = None).json.noSpaces
+    val mismatchedUrl    = example
+      .copy(startUrl = Some("https://Example.awsapps.com/start"), region = None, expiresAt = None)
+      .asJson
+      .noSpaces
+    List(
+      mismatchedRegion,
+      mismatchedUrl,
+      InvalidRegion("https://other.awsapps.com/start", 1).asJson.noSpaces,
+      InvalidUrl(false, "us-east-1").asJson.noSpaces
+    ).foreach { text =>
       assertEquals(SsoTokenDecoder.decode(text, session), Left(LoginError.SessionMismatch))
     }
   }
 
-  test("report malformed JSON, missing fields, malformed expiry, and missing token") {
-    assertEquals(errors(SsoTokenDecoder.decode("{", session)), List(RecordError.MalformedJson))
-    assertEquals(errors(SsoTokenDecoder.decode("[]", session)), List(RecordError.MalformedJson))
-    assertEquals(
-      errors(SsoTokenDecoder.decode("{}", session)),
-      List(
-        RecordError.MissingField("startUrl"),
-        RecordError.MissingField("region"),
-        RecordError.MissingField("accessToken"),
-        RecordError.MissingField("expiresAt")
-      )
-    )
-    val text = withFields(_.remove("accessToken").add("expiresAt", Json.fromString("not-a-date")))
-    assertEquals(
-      errors(SsoTokenDecoder.decode(text, session)),
-      List(RecordError.MissingField("accessToken"), RecordError.InvalidField("expiresAt"))
-    )
-    assertEquals(
-      errors(SsoTokenDecoder.decode(withFields(_.add("accessToken", Json.fromString(""))), session)),
-      List(RecordError.InvalidField("accessToken"))
-    )
-  }
-
-  test("validate present but malformed optional refresh material") {
-    val text = withFields(_.add("registrationExpiresAt", Json.fromString("bad-date")).add("clientSecret", Json.Null))
-    assertEquals(
-      errors(SsoTokenDecoder.decode(text, session)),
-      List(RecordError.InvalidField("clientSecret"), RecordError.InvalidField("registrationExpiresAt"))
-    )
-  }
-
-  test("report every combination of malformed present refresh fields in schema order") {
-    val withoutRefresh = refreshKeys.foldLeft(fixtureFields)((fields, key) => fields.remove(key))
-    for {
-      base        <- List(fixtureFields, withoutRefresh)
-      invalid     <- List(Json.Null, Json.fromString(""))
-      invalidKeys <- refreshSubsets
-    } {
-      val corrupted = invalidKeys.foldLeft(base)((fields, key) => fields.add(key, invalid))
-      val expected  = invalidKeys.map(RecordError.InvalidField.apply)
-      assertEquals(errors(SsoTokenDecoder.decode(Json.fromJsonObject(corrupted).noSpaces, session)), expected)
+  test("reject missing or null required fields") {
+    List(
+      example.copy(startUrl = None),
+      example.copy(region = None),
+      example.copy(accessToken = None),
+      example.copy(expiresAt = None)
+    ).foreach { record =>
+      assertEquals(SsoTokenDecoder.decode(record.json.noSpaces, session), Left(LoginError.InvalidRecord))
+      assertEquals(SsoTokenDecoder.decode(record.asJson.noSpaces, session), Left(LoginError.InvalidRecord))
     }
   }
 
+  test("reject malformed documents and invalid domain values without exposing the record") {
+    List(
+      "{",
+      "[]",
+      "{}",
+      example.copy(startUrl = Some("http://synthetic.example")).json.noSpaces,
+      example.copy(region = Some("bad region")).json.noSpaces,
+      example.copy(accessToken = Some("")).json.noSpaces,
+      example.copy(expiresAt = Some("synthetic-private-value")).json.noSpaces,
+      example.copy(registrationExpiresAt = Some("bad-date"), clientSecret = None).asJson.noSpaces
+    ).foreach { text =>
+      val result = SsoTokenDecoder.decode(text, session)
+      assertEquals(result, Left(LoginError.InvalidRecord))
+      assert(!result.left.exists(_.message.contains("synthetic")))
+    }
+  }
+
+  test("reject a refresh field of the wrong JSON type even when the remaining refresh fields are absent") {
+    final case class InvalidRefresh(
+      startUrl: String,
+      region: String,
+      accessToken: String,
+      expiresAt: String,
+      clientId: Int
+    ) derives Encoder.AsObject
+    val record =
+      InvalidRefresh(session.startUrl.value, session.region.value, "synthetic-token", Instant.EPOCH.toString, 1)
+    assertEquals(SsoTokenDecoder.decode(record.asJson.noSpaces, session), Left(LoginError.InvalidRecord))
+  }
+
+  test("reject empty refresh fields in both complete and partial records") {
+    for {
+      base    <- List(example, withoutRefresh)
+      changes <- refreshSubsets
+      empty    = changes.foldLeft(base)((record, change) => change(record, Some("")))
+    }
+      assertEquals(SsoTokenDecoder.decode(empty.json.noSpaces, session), Left(LoginError.InvalidRecord))
+  }
 }
