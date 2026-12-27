@@ -1,6 +1,7 @@
 package synnks.credenza
 
 import cats.effect.{ IO, Resource }
+import io.circe.Encoder
 import munit.{ Assertions, Location }
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.SessionName
@@ -41,6 +42,18 @@ private[credenza] object TestFixtures extends Assertions {
       sessionToken = secret("synthetic-session-token"),
       expiration = expiration
     )
+
+  // Keep the AWS wire spelling independent of the broker's naming configuration.
+  final case class ProcessDocument(
+    Version: Int,
+    AccessKeyId: String,
+    SecretAccessKey: String,
+    SessionToken: String,
+    Expiration: String
+  ) derives Encoder.AsObject
+
+  def processDocument(expiration: Instant): ProcessDocument =
+    ProcessDocument(1, "synthetic-key-id", "synthetic-secret-key", "synthetic-session-token", expiration.toString)
 
   def tempDirectory(prefix: String): Resource[IO, Path] =
     Resource.make(IO.blocking(Files.createTempDirectory(prefix))) { root =>
