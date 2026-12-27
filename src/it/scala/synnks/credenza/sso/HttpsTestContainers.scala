@@ -27,11 +27,11 @@ private[sso] object HttpsTestContainers {
   val resource: Resource[IO, HttpsTestConnection] = for {
     valid <- server(Identity.Valid)
     wrong <- server(Identity.WrongHost)
-    ca    <- Resource.eval(HttpsTestCertificates.caPem)
+    ca    <- HttpsTestCertificates.caPem.toResource
   } yield HttpsTestConnection(valid.baseUri, wrong.baseUri, valid.host, valid.adminPort, ca)
 
   private def server(identity: Identity): Resource[IO, Server] =
-    Resource.eval(HttpsTestCertificates.pkcs12(identity)).flatMap { keyStore =>
+    HttpsTestCertificates.pkcs12(identity).toResource.flatMap { keyStore =>
       Resource
         .make(IO.blocking {
           val container: GenericContainer[?] = new GenericContainer(image)

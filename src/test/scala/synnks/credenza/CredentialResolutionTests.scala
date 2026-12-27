@@ -1,13 +1,18 @@
 package synnks.credenza
 
 import cats.effect.{ Clock, IO, Resource }
+import cats.syntax.all.*
 import fs2.Stream
 import fs2.interop.reactivestreams.*
+import io.circe.Encoder
+import io.circe.derivation.{ Configuration, ConfiguredDecoder }
+import io.circe.syntax.*
+import io.netty.handler.codec.http.{ HttpHeaderNames, HttpHeaderValues }
 import munit.CatsEffectSuite
 import software.amazon.awssdk.http.SdkHttpResponse
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
-import synnks.credenza.TestFixtures.{ resourceText, tempDirectory, valid }
-import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenStore }
+import synnks.credenza.TestFixtures.{ resourceText, roleSource, tempDirectory, valid }
+import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenFixture, SsoTokenStore }
 import synnks.credenza.credentials.CredentialCachePolicy
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import synnks.credenza.model.SsoApiError.SetupFailure
@@ -23,32 +28,39 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 class CredentialResolutionTests extends CatsEffectSuite {
-  private val fixture = tempDirectory("credenza-resolution-")
+  private val SsoBearerTokenHeader = "x-amz-sso_bearer_token"
+  private val fixture              = tempDirectory("credenza-resolution-")
 
   private def prepare(root: Path, expiry: Instant): IO[AwsCliProfileSource.Locations] = IO.blocking {
     val config    = resourceText("aws-config")
-    val token     = resourceText("sso-token.json")
+    val token     = SsoTokenFixture.example.copy(expiresAt = Some(expiry.toString))
     val aliases   =
       "\n[profile alias]\nsso_session = Work\nsso_account_id = 000011112222\nsso_role_name = DeveloperAccess\n"
     val locations = AwsCliProfileSource.Locations(root.resolve("config"), root.resolve("cache"))
     Files.writeString(locations.configFile, config + aliases)
     Files.createDirectories(locations.cacheDirectory)
     val session   = valid(SessionName.from("Work"))
-    Files.writeString(
-      SsoTokenStore.pathFor(locations.cacheDirectory, session),
-      token.replace("2030-05-01T12:00:00UTC", expiry.toString)
-    )
+    Files.writeString(SsoTokenStore.pathFor(locations.cacheDirectory, session), token.json.noSpaces)
     locations
   }
+
+  private given Configuration = Configuration.default.withSnakeCaseMemberNames.withStrictDecoding
+  final private case class RoleQuery(accountId: String, roleName: String) derives ConfiguredDecoder
+  final private case class Credentials(
+    accessKeyId: String,
+    secretAccessKey: String,
+    sessionToken: String,
+    expiration: Long
+  ) derives Encoder.AsObject
+  final private case class RoleResponse(roleCredentials: Credentials) derives Encoder.AsObject
 
   private def transport(
     expiry: Instant,
     calls: AtomicInteger,
     closed: AtomicInteger
   ): Resource[IO, SdkAsyncHttpClient] = {
-    val body =
-      s"""{"roleCredentials":{"accessKeyId":"synthetic-key-id","secretAccessKey":"synthetic-secret-key","sessionToken":"synthetic-session","expiration":${expiry.toEpochMilli}}}"""
-        .getBytes(StandardCharsets.UTF_8)
+    val role = Credentials("synthetic-key-id", "synthetic-secret-key", "synthetic-session", expiry.toEpochMilli)
+    val body = RoleResponse(role).asJson.noSpaces.getBytes(StandardCharsets.UTF_8)
     Stream
       .emit(ByteBuffer.wrap(body))
       .covary[IO]
@@ -57,20 +69,25 @@ class CredentialResolutionTests extends CatsEffectSuite {
         new SdkAsyncHttpClient {
           override def execute(request: AsyncExecuteRequest): CompletableFuture[Void] = {
             calls.incrementAndGet()
-            assertEquals(request.request().getUri.getHost, "portal.sso.eu-central-1.amazonaws.com")
-            assertEquals(
-              request.request().firstMatchingHeader("x-amz-sso_bearer_token").orElse(""),
-              "synthetic-access-token"
-            )
-            assertEquals(request.request().rawQueryParameters().get("account_id").asScala.toList, List("000011112222"))
-            assertEquals(
-              request.request().rawQueryParameters().get("role_name").asScala.toList,
-              List("DeveloperAccess")
-            )
+            val http     = request.request()
+            val query    = http
+              .rawQueryParameters()
+              .asScala
+              .toMap
+              .unorderedTraverse(values => Option.when(values.size() == 1)(values.getFirst))
+              .flatMap(_.asJson.as[RoleQuery].toOption)
+            val expected = RoleQuery(roleSource.accountId.value, roleSource.roleName.value)
+            assertEquals(http.getUri.getHost, "portal.sso.eu-central-1.amazonaws.com")
+            assertEquals(http.firstMatchingHeader(SsoBearerTokenHeader).orElse(""), "synthetic-access-token")
+            assertEquals(query, Some(expected))
             request
               .responseHandler()
               .onHeaders(
-                SdkHttpResponse.builder().statusCode(200).putHeader("Content-Type", "application/json").build()
+                SdkHttpResponse
+                  .builder()
+                  .statusCode(200)
+                  .putHeader(HttpHeaderNames.CONTENT_TYPE.toString, HttpHeaderValues.APPLICATION_JSON.toString)
+                  .build()
               )
             request.responseHandler().onStream(publisher)
             CompletableFuture.completedFuture[Void](null)
