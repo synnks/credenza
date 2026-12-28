@@ -60,24 +60,28 @@ To use the default profile, change `[profile my-profile]` to `[default]` and pas
 
 The running broker resolves profile names against its own AWS config.
 Set `AWS_CONFIG_FILE` in the environment that starts `serve` if the broker should use a file other than `~/.aws/config`.
-If you run brokers against different AWS configs, assign each broker its own socket and point each client at the intended socket.
+If you run brokers against different AWS configs, point each client at the intended broker directory.
 
-### Broker socket
+### Broker directory
 
-`serve` and `credential-process` default to `~/.credenza/broker.sock`.
-Set `"socket"` in `~/.credenza/config.json` to change the default, or pass `--socket PATH` to `serve` and include it in the profile's `credential_process` command.
-The flag takes precedence; relative paths are resolved from your home directory in the config file and from the working directory on the command line.
+`serve` and `credential-process` use `~/.credenza/run` by default.
+To change it, pass the same `--broker-dir DIR` to both commands.
+Use an absolute path if the commands run from different working directories.
+`--broker-dir` replaces `--socket`, and Credenza no longer reads `~/.credenza/config.json`.
 
-The socket must be on a local filesystem, in a directory you own with mode `0700`.
+Reserve a separate directory for each broker.
+Choose a short path on a local filesystem under a parent directory other users cannot modify.
+Let Credenza create the directory or provide one with permissions `0700`.
+The broker directory itself cannot be a symbolic link.
 Any process that can reach the socket can request credentials for any AWS profile the broker supports.
 
 ## Troubleshooting
 
 - **Expired or invalid login.** Run `aws sso login --sso-session <session-name>` with the session named in the error, then retry.
-- **Broker unavailable or socket already in use.** Check whether `serve` is already running and whether the client uses its socket.
-  If a crash leaves a socket file behind, confirm no broker is using it before removing the file and restarting `serve`.
+- **Broker unavailable.** Check that `credenza serve` is running and both commands use the same [broker directory](#broker-directory).
+  After a crash, restart `credenza serve` with the same options to recover automatically.
 - **Wrong account or role.** Check the profile name passed to `credential-process` and its account and role settings in the config used by `serve`.
-  If you run multiple brokers, check which socket the tool is using.
+  If you run multiple brokers, check which broker directory the tool is using.
 
 ## License
 

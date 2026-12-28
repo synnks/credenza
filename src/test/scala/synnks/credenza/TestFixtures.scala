@@ -5,6 +5,7 @@ import io.circe.Encoder
 import munit.{ Assertions, Location }
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.SessionName
+import synnks.credenza.settings.BrokerDirectoryPath
 
 import java.nio.file.{ Files, Path }
 import java.time.Instant
@@ -18,6 +19,9 @@ private[credenza] object TestFixtures extends Assertions {
 
   def secret(value: String)(using Location): Secret =
     Secret.from(value).getOrElse(fail("Expected a synthetic test secret"))
+
+  def brokerDirectory(path: fs2.io.file.Path)(using Location): BrokerDirectoryPath =
+    BrokerDirectoryPath.resolve(path.toString).getOrElse(fail("Invalid test directory"))
 
   def resourceText(name: String): String =
     Using.resource(Source.fromResource(name))(_.mkString)

@@ -3,14 +3,13 @@ package synnks.credenza.cli
 import cats.syntax.all.*
 import com.monovore.decline.{ Argument, Command, Help, Opts }
 import synnks.credenza.model.ConfigNames.ProfileName
-
-import java.nio.file.{ InvalidPathException, Path }
+import synnks.credenza.settings.BrokerDirectoryPath
 
 private[credenza] enum CliCommand {
-  def socket: Option[Path]
+  def directory: Option[BrokerDirectoryPath]
 
-  case Serve(socket: Option[Path])
-  case CredentialProcess(socket: Option[Path], profile: ProfileName)
+  case Serve(directory: Option[BrokerDirectoryPath])
+  case CredentialProcess(directory: Option[BrokerDirectoryPath], profile: ProfileName)
 }
 
 private[credenza] object CliCommand {
@@ -18,12 +17,8 @@ private[credenza] object CliCommand {
     ProfileName.option(value).toValidNel("Invalid AWS profile name.")
   }
 
-  private given Argument[Path] = Argument.from("path") { value =>
-    Either
-      .catchOnly[InvalidPathException](Path.of(value))
-      .toOption
-      .filter(_ => !value.isBlank)
-      .toValidNel("Invalid broker socket path.")
+  private given Argument[BrokerDirectoryPath] = Argument.from("directory") { value =>
+    BrokerDirectoryPath.resolve(value).toValidNel("Specify a valid, nonempty broker directory.")
   }
 
   // Decline's singular options otherwise take the last value when repeated.
@@ -33,15 +28,15 @@ private[credenza] object CliCommand {
       .validate(s"Specify --$name only once.")(_.tail.isEmpty)
       .map(_.head)
 
-  private val socket = once[Path]("socket", "Override the configured broker socket path.").orNone
+  private val directory = once[BrokerDirectoryPath]("broker-dir", "Override the default broker directory.").orNone
 
   private val parser = Command("credenza", "Broker temporary AWS role credentials for local tools.") {
     val serve = Opts.subcommand("serve", "Run the local broker in the foreground.") {
-      socket.map(CliCommand.Serve.apply)
+      directory.map(CliCommand.Serve.apply)
     }
 
     val process = Opts.subcommand("credential-process", "Request AWS process credentials from the running broker.") {
-      (socket, once[ProfileName]("profile", "AWS profile to resolve.")).mapN(CliCommand.CredentialProcess.apply)
+      (directory, once[ProfileName]("profile", "AWS profile to resolve.")).mapN(CliCommand.CredentialProcess.apply)
     }
 
     serve.orElse[CliCommand](process)

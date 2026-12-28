@@ -3,7 +3,7 @@ package synnks.credenza
 import cats.effect.{ ExitCode, IO }
 import cats.syntax.all.*
 import fs2.Chunk
-import io.circe.Encoder
+import fs2.io.file.Files
 import io.circe.parser.parse
 import io.circe.syntax.*
 import munit.{ CatsEffectSuite, Location }
@@ -16,14 +16,13 @@ import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.settings.BrokerSettings
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.Files
 import java.time.Instant
 
 class CredenzaAppTests extends CatsEffectSuite {
   private val expiry      = Instant.parse("2035-01-01T00:00:00Z")
   private val process     = List("credential-process", "--profile", "staging")
   private val unavailable =
-    "Cannot contact the Credenza broker. Start it with `credenza serve` and check the socket path."
+    "Cannot contact the Credenza broker. Start it with `credenza serve` and check the broker directory."
 
   test("credential-process writes AWS JSON only before the exact expiration instant") {
     val expected = processDocument(expiry).asJson
@@ -104,27 +103,30 @@ class CredenzaAppTests extends CatsEffectSuite {
     }
   }
 
-  test("--socket overrides the configured socket but still requires valid config.json") {
-    final case class SocketOverride(socket: String) derives Encoder.AsObject
+  test("--broker-dir selects a broker outside the default directory") {
     BrokerFixture.resource.use { fixture =>
-      val settings = BrokerSettings.load(fixture.home)
-      val args     = process ++ List("--socket", fixture.settings.socket.toString)
-      val config   = fixture.home.resolve(".credenza/config.json")
+      val defaults = BrokerSettings.load(fixture.home)
+      val args     = process ++ List("--broker-dir", fixture.settings.directory.path.toString)
       fixture.withServer(resolver(Right(roleCredentials(expiry)))) {
         for {
-          _        <- IO.blocking(Files.createDirectory(config.getParent))
-          _        <- IO.blocking(Files.writeString(config, SocketOverride("other.sock").asJson.noSpaces))
-          fromFile <- run(settings)
-          fromFlag <- run(settings, args)
-          _        <- IO.blocking(Files.writeString(config, "{"))
-          invalid  <- run(settings, args)
+          default  <- run(defaults)
+          fromFlag <- run(defaults, args)
         } yield {
-          assertFailure(fromFile, unavailable)
+          assertFailure(default, unavailable)
           assertEquals(fromFlag.exit, ExitCode.Success)
           assertEquals(fromFlag.stderr, Nil)
-          assertEquals(invalid, Invocation(ExitCode(2), Nil, List(BrokerSettings.Failure.InvalidJson.message)))
         }
       }
+    }
+  }
+
+  test("both commands report an invalid broker directory once and leave stdout empty") {
+    BrokerFixture.resource.use { fixture =>
+      val message = "Cannot use the broker directory. Choose a dedicated directory with permissions 0700."
+      Files[IO].createFile(fixture.settings.directory.path) *>
+        List(process, List("serve")).traverse_ { args =>
+          run(fixture.loadSettings, args).map(assertFailure(_, message))
+        }
     }
   }
 
@@ -136,7 +138,7 @@ class CredenzaAppTests extends CatsEffectSuite {
       invalid <- run(unread, List("credential-process", "--profiel", "staging"))
     } yield {
       assertEquals(help.exit, ExitCode.Success)
-      assert(help.stdout.exists(_.contains("--socket")))
+      assert(help.stdout.exists(_.contains("--broker-dir")))
       assertEquals(help.stderr, Nil)
       assertEquals(invalid.exit, ExitCode(2))
       assert(invalid.stdout.isEmpty)

@@ -1,8 +1,9 @@
 package synnks.credenza
 
-import cats.effect.{ Clock, ExitCode, IO, IOApp, Resource }
+import cats.data.EitherT
+import cats.effect.{ Clock, ExitCode, IO, IOApp, ResourceIO }
 import cats.effect.std.Console
-import synnks.credenza.broker.{ BrokerProtocol, LocalBroker }
+import synnks.credenza.broker.{ BrokerFailure, BrokerProtocol, LocalBroker }
 import synnks.credenza.broker.BrokerProtocol.Reply
 import synnks.credenza.cli.{ BrokerMessages, CliCommand }
 import synnks.credenza.credentials.CredentialError
@@ -13,7 +14,7 @@ import java.time.Instant
 
 object CredenzaApp extends IOApp {
   def run(args: List[String]): IO[ExitCode] =
-    runCommand(args, line => Console[IO].println(line), line => Console[IO].errorln(line))
+    runCommand(args, Console[IO].println(_), Console[IO].errorln(_))
 
   private[credenza] def runCommand(
     args: List[String],
@@ -42,13 +43,13 @@ object CredenzaApp extends IOApp {
     errorOutput: String => IO[Unit],
     currentTime: IO[Instant]
   ): IO[ExitCode] = {
-    val settings                            = command.socket.fold(loadedSettings)(path => loadedSettings.copy(socket = path.toAbsolutePath))
+    val settings                            = command.directory.fold(loadedSettings)(directory => loadedSettings.copy(directory = directory))
     def fail(message: String): IO[ExitCode] = errorOutput(message).as(ExitCode.Error)
 
     command match {
       case CliCommand.CredentialProcess(_, profile) =>
         LocalBroker.request(settings, profile).flatMap {
-          case Left(failure)                     => fail(BrokerMessages.client(failure))
+          case Left(failure)                     => fail(BrokerMessages.failure(failure))
           case Right(Reply.Refused(error))       => fail(BrokerMessages.rejection(error))
           case Right(Reply.Granted(credentials)) =>
             val json = BrokerProtocol.processCredentialJson(credentials).noSpaces
@@ -58,18 +59,16 @@ object CredenzaApp extends IOApp {
             }
         }
       case CliCommand.Serve(_)                      =>
-        server(settings)
-          .use {
-            case Left(error) => fail(error.message)
-            case Right(run)  => run.as(ExitCode.Success)
-          }
-          .handleErrorWith(error => fail(BrokerMessages.serve(LocalBroker.serveFailure(error))))
+        server(settings).use {
+          case Left(error: SetupFailure)  => fail(error.message)
+          case Left(error: BrokerFailure) => fail(BrokerMessages.failure(error))
+          case Right(run)                 => run.as(ExitCode.Success)
+        }
     }
   }
 
-  private def server(settings: BrokerSettings): Resource[IO, Either[SetupFailure, IO[Unit]]] =
-    CredentialResolution.resource(timeout = settings.timeouts.sdk).flatMap {
-      case Left(error)     => Resource.pure(Left(error))
-      case Right(resolver) => LocalBroker.serve(settings, resolver).map(Right(_))
-    }
+  private def server(settings: BrokerSettings): ResourceIO[Either[SetupFailure | BrokerFailure, IO[Unit]]] =
+    EitherT(CredentialResolution.resource(timeout = settings.timeouts.sdk))
+      .flatMapF(resolver => LocalBroker.serve(settings, resolver))
+      .value
 }
