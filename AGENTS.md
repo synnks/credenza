@@ -6,7 +6,8 @@ The [README](README.md) describes the user-facing contract. Update it and the af
 
 - A request carries a profile name; the AWS config of `serve` determines the account and role. SSO login material stays inside the broker.
 - Recheck expiry just before `credential-process` writes JSON: a credential can expire in transit. Expired replies fail with empty stdout.
-- Unlink a socket only if it still matches the identity captured after binding. Leave the path alone when ownership is uncertain so cleanup cannot remove another broker's socket.
+- Only the holder of the dedicated broker directory's exclusive lock may reclaim `broker.sock` at startup.
+  Hold the lock through shutdown and unlink only after a successful close if the socket still matches the file key captured after binding.
 - Share credential loads by resolved role source. A client timeout must not cancel a load that other requests can still use.
 - Use synthetic test fixtures.
 - Construct logs and error messages from explicitly selected safe fields.

@@ -2,6 +2,7 @@
 
 The sbt `It` suites cover the SSO client over verified HTTPS and the native executable.
 Both use synthetic data and do not require AWS credentials.
+The [native suite](scala/synnks/credenza/broker/NativeExecutableIntegrationTests.scala) checks broker startup, crash recovery, and shutdown.
 
 ## Running the Suites
 
@@ -20,7 +21,7 @@ CREDENZA_NATIVE_EXECUTABLE=target/native/credenza \
 ```
 
 `sbt test` runs unit tests only.
-The native test is skipped when `CREDENZA_NATIVE_EXECUTABLE` is unset.
+The native tests are skipped when `CREDENZA_NATIVE_EXECUTABLE` is unset.
 `It / test`, `It / testOnly`, and `It / testFull` retain sbt's normal selection and caching semantics.
 [build.sbt](../../build.sbt) configures the suite and JUnit XML reporting, and includes fixture contents in test digests.
 Discovery does not start the containers.

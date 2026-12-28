@@ -10,11 +10,7 @@ import synnks.credenza.cache.CaffeineRoleCredentialCache
 import synnks.credenza.credentials.{ CredentialLoader, CredentialResolver, ProfileSource }
 import synnks.credenza.model.ConfigNames.ProfileName
 
-import java.io.IOException
-import java.net.BindException
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{ Files, Path }
-import java.nio.file.attribute.PosixFilePermissions
 import java.time.Instant
 import scala.concurrent.duration.*
 
@@ -98,7 +94,7 @@ class LocalBrokerTests extends CatsEffectSuite {
         requests        = IO.both(first.flatTap(_ => aliasRequested.get *> release.complete(())), second)
         replies        <- resolver.use(r => fixture.withServer(r)(requests)).timeout(deadline)
         _              <- assertIO(loads.get, 1)
-      } yield assertEquals(replies, (Left(LocalBroker.ClientFailure.TimedOut), Right(Reply.Granted(credentials))))
+      } yield assertEquals(replies, (Left(BrokerFailure.TimedOut), Right(Reply.Granted(credentials))))
     }
   }
 
@@ -193,66 +189,6 @@ class LocalBrokerTests extends CatsEffectSuite {
                      }
                      .timeout(deadline)
       } yield ()
-    }
-  }
-
-  test("a failed second bind preserves the active broker, and stopping it releases the socket") {
-    BrokerFixture.resource.use { fixture =>
-      val path        = fixture.settings.socket
-      val credentials = roleCredentials(Instant.parse("2035-01-01T00:00:00Z"))
-      val resolver    = new CredentialResolver(_ => IO.pure(Right(roleSource)), _ => IO.pure(Right(credentials)))
-      for {
-        _       <- fixture.withServer(resolver) {
-                     interceptIO[BindException](LocalBroker.bind(path).use_) *>
-                       assertIO(LocalBroker.request(fixture.settings, profile), Right(Reply.Granted(credentials)))
-                   }
-        removed <- IO.blocking(Files.notExists(path))
-      } yield assert(removed)
-    }
-  }
-
-  test("a missing or unreadable socket identity closes the listener and leaves the path for recovery") {
-    val readers = List[Path => Option[AnyRef]](_ => None, _ => throw new IOException("Synthetic read failure"))
-    readers.traverse_ { readIdentity =>
-      BrokerFixture.resource.use { fixture =>
-        val path = fixture.settings.socket
-        for {
-          failure <- interceptIO[IOException](LocalBroker.bind(path, readIdentity).use_)
-          _       <- interceptIO[IOException](fixture.connect.use_)
-          _       <- interceptIO[BindException](LocalBroker.bind(path).use_)
-          _       <- IO.blocking(Files.delete(path))
-          _       <- LocalBroker.bind(path).use_
-          removed <- IO.blocking(Files.notExists(path))
-        } yield {
-          assertEquals(LocalBroker.serveFailure(failure), LocalBroker.ServeFailure.SocketIdentityUnavailable)
-          assert(removed)
-        }
-      }
-    }
-  }
-
-  test("require a private socket directory") {
-    BrokerFixture.resource.use { fixture =>
-      for {
-        _      <- IO.blocking(Files.setPosixFilePermissions(fixture.home, PosixFilePermissions.fromString("rwxr-xr-x")))
-        unsafe <- interceptIO[IOException](LocalBroker.bind(fixture.settings.socket).use_)
-      } yield assertEquals(LocalBroker.serveFailure(unsafe), LocalBroker.ServeFailure.UnsafeDirectory)
-    }
-  }
-
-  test("only the broker creates a missing socket directory, with owner-only permissions") {
-    BrokerFixture.resource.use { fixture =>
-      val directory = fixture.home.resolve("private")
-      val settings  = fixture.settings.copy(socket = directory.resolve("broker.sock"))
-      for {
-        client  <- LocalBroker.request(settings, profile)
-        missing <- IO.blocking(Files.notExists(directory))
-        mode    <- LocalBroker.bind(settings.socket).use(_ => IO.blocking(Files.getPosixFilePermissions(directory)))
-      } yield {
-        assertEquals(client, Left(LocalBroker.ClientFailure.Unavailable))
-        assert(missing)
-        assertEquals(mode, PosixFilePermissions.fromString("rwx------"))
-      }
     }
   }
 
