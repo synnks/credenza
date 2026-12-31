@@ -5,7 +5,7 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, session }
-import synnks.credenza.cache.CaffeineRoleCredentialCache
+import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
 import synnks.credenza.config.model.ProfileError
 import synnks.credenza.model.*
 import synnks.credenza.model.ConfigNames.ProfileName
@@ -26,7 +26,7 @@ class CredentialResolverTests extends CatsEffectSuite {
     loader: CredentialLoader,
     profiles: ProfileSource = _ => IO.pure(Right(source))
   )(use: CredentialResolver => IO[A]): IO[A] =
-    CaffeineRoleCredentialCache.resource(loader).use(cache => use(new CredentialResolver(profiles, cache)))
+    loader.cached().map(CredentialResolver(profiles, _)).use(use)
 
   test("changed or invalid sources do not reuse the previous selection") {
     TestControl.executeEmbed {

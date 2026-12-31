@@ -6,7 +6,7 @@ import fs2.Chunk
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource }
 import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
-import synnks.credenza.cache.CaffeineRoleCredentialCache
+import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
 import synnks.credenza.credentials.{ CredentialLoader, CredentialResolver, ProfileSource }
 import synnks.credenza.model.ConfigNames.ProfileName
 
@@ -193,7 +193,7 @@ class LocalBrokerTests extends CatsEffectSuite {
   }
 
   private def cachedResolver(profiles: ProfileSource, loader: CredentialLoader): Resource[IO, CredentialResolver] =
-    CaffeineRoleCredentialCache.resource(loader).map(new CredentialResolver(profiles, _))
+    loader.cached().map(CredentialResolver(profiles, _))
 
   private def exchange(fixture: BrokerFixture, frame: Chunk[Byte]): IO[Reply] =
     fixture.connect

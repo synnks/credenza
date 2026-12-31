@@ -10,7 +10,7 @@ import java.time.Instant
 final class SsoCredentialLoader(
   readLogin: SsoRoleSource => IO[Either[LoginError, SsoLogin]],
   clients: RoleRequest.ForRegion,
-  now: IO[Instant]
+  now: IO[Instant] = IO.realTimeInstant
 ) extends CredentialLoader {
   def load(source: SsoRoleSource): IO[Either[CredentialError, RoleCredentials]] = {
     val result = for {

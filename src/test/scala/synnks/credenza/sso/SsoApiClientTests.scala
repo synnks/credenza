@@ -15,7 +15,7 @@ import software.amazon.awssdk.services.sso.model.{
 import software.amazon.awssdk.services.ssooidc.SsoOidcAsyncClient
 import software.amazon.awssdk.services.ssooidc.model.{ CreateTokenRequest, CreateTokenResponse }
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session }
-import synnks.credenza.cache.CaffeineRoleCredentialCache
+import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
 import synnks.credenza.credentials.{ CredentialCachePolicy, CredentialError, RoleRequest, SsoCredentialLoader }
 import synnks.credenza.model.*
 import synnks.credenza.model.SsoApiError as Error
@@ -39,23 +39,24 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 class SsoApiClientTests extends CatsEffectSuite {
-  private val region   = session.region
-  private val account  = roleSource.accountId
-  private val roleName = RoleName("Admin+ReadOnly")
-  private val material = RefreshMaterial(
+  private val apiTimeout = 30.seconds
+  private val region     = session.region
+  private val account    = roleSource.accountId
+  private val roleName   = RoleName("Admin+ReadOnly")
+  private val material   = RefreshMaterial(
     clientId = secret("synthetic-client-id"),
     clientSecret = secret("synthetic-client-secret"),
     refreshToken = secret("synthetic-refresh-token"),
     registrationExpiresAt = Instant.parse("2030-06-01T00:00:00Z")
   )
-  private val role     = SdkRoleCredentials
+  private val role       = SdkRoleCredentials
     .builder()
     .accessKeyId("synthetic-key-id")
     .secretAccessKey("synthetic-secret-key")
     .sessionToken("synthetic-session-token")
     .expiration(1893456000000L)
     .build()
-  private val token    = CreateTokenResponse
+  private val token      = CreateTokenResponse
     .builder()
     .accessToken("synthetic-new-token")
     .expiresIn(3600)
@@ -166,9 +167,9 @@ class SsoApiClientTests extends CatsEffectSuite {
         }
         val login   = SsoLogin(session.startUrl, session.region, secret("synthetic-access"), expiry, None)
         val loader  =
-          new SsoCredentialLoader(_ => IO.pure(Right(login)), _ => Resource.pure(Right(api)), IO.realTimeInstant)
-        CaffeineRoleCredentialCache.resource(loader, policy).use { cache =>
-          val load     = cache.get(roleSource)
+          SsoCredentialLoader(_ => IO.pure(Right(login)), _ => Resource.pure(Right(api)))
+        loader.cached(policy).use { cache =>
+          val load     = cache.load(roleSource)
           val expected = Right(roleCredentials(expiry))
           for {
             _ <- assertIO(load, expected)
@@ -245,7 +246,7 @@ class SsoApiClientTests extends CatsEffectSuite {
     val requests = new ConcurrentLinkedQueue[URI]
     val resource = SsoApiClient.connectionWithTransport(
       transport(opened, closed, uri => { requests.add(uri); () }),
-      30.seconds
+      apiTimeout
     )
     assertEquals(opened.get(), 0)
     resource
@@ -286,7 +287,7 @@ class SsoApiClientTests extends CatsEffectSuite {
       ready   <- IO.deferred[Unit]
       fiber   <-
         SsoApiClient
-          .connectionWithTransport(transport(opened, closed), 30.seconds)
+          .connectionWithTransport(transport(opened, closed), apiTimeout)
           .use(result =>
             acquired(result).role(region).use(client => IO(acquired(client)) *> ready.complete(()) *> IO.never[Unit])
           )
@@ -313,7 +314,7 @@ class SsoApiClientTests extends CatsEffectSuite {
         else "synthetic-transport"
     )
     SsoApiClient
-      .connectionWithTransport(http, 30.seconds)
+      .connectionWithTransport(http, apiTimeout)
       .use { result =>
         val connection = acquired(result)
         connection.role(region).use { role =>
@@ -348,7 +349,7 @@ class SsoApiClientTests extends CatsEffectSuite {
       val broken = Resource
         .make(IO.unit)(_ => IO(closed.incrementAndGet()).void)
         .evalMap(_ => IO.raiseError[SdkAsyncHttpClient](failure))
-      SsoApiClient.roleClientsWithTransport(broken, 30.seconds).use { result =>
+      SsoApiClient.roleClientsWithTransport(broken, apiTimeout).use { result =>
         IO {
           assertEquals(result.swap.toOption, Some(expected))
           assertEquals(closed.get(), 1)
@@ -361,7 +362,7 @@ class SsoApiClientTests extends CatsEffectSuite {
     val defect = new UnsupportedOperationException("synthetic-secret")
     val broken = IO.raiseError[SdkAsyncHttpClient](defect).toResource
     interceptIO[UnsupportedOperationException](
-      SsoApiClient.roleClientsWithTransport(broken, 30.seconds).use(_ => IO.unit)
+      SsoApiClient.roleClientsWithTransport(broken, apiTimeout).use(_ => IO.unit)
     ).map(error => assert(error eq defect))
   }
 }
