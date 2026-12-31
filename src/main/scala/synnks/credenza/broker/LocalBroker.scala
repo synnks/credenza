@@ -7,7 +7,6 @@ import fs2.{ Chunk, Stream }
 import fs2.io.net.{ Network, Socket }
 import synnks.credenza.broker.BrokerFailure.*
 import synnks.credenza.broker.BrokerProtocol.{ replies, requests, Rejection, Reply }
-import synnks.credenza.credentials.CredentialResolver
 import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.settings.{ BrokerDirectoryPath, BrokerSettings }
 
@@ -16,14 +15,13 @@ import scala.concurrent.duration.{ Duration, FiniteDuration }
 private[credenza] object LocalBroker {
   private inline val MaxConcurrentHandlers = 16
 
-  def serve(
-    settings: BrokerSettings,
-    resolver: CredentialResolver
+  def serve(settings: BrokerSettings)(
+    handle: ProfileName => IO[Reply]
   ): ResourceIO[Either[BrokerFailure, IO[Unit]]] =
     EitherT(BrokerSocket.listen(settings.directory)).map { listener =>
       // parJoin keeps each accepted socket's resource scope open until its handler finishes.
       listener.accept
-        .map(socket => Stream.eval(handle(socket, settings, resolver)))
+        .map(socket => Stream.eval(exchange(socket, settings.timeouts, handle)))
         .parJoin(MaxConcurrentHandlers)
         .compile
         .drain
@@ -45,38 +43,24 @@ private[credenza] object LocalBroker {
       .flatMapF(address => attempt(Unavailable)(Network[IO].connect(address)))
       .value
 
-  private def handle(
+  private def exchange(
     socket: Socket[IO],
-    settings: BrokerSettings,
-    resolver: CredentialResolver
+    timeouts: BrokerSettings.Timeouts,
+    handle: ProfileName => IO[Reply]
   ): IO[Either[BrokerFailure, Unit]] = {
-    val timeouts = settings.timeouts
-    val reply    = transfer(timeouts.request)(requests.read(socket.reads).timed).semiflatMap {
+    val reply = transfer(timeouts.request)(requests.read(socket.reads).timed).semiflatMap {
       case (_, None)                => IO.pure(Reply.Refused(Rejection.InvalidRequest))
-      case (elapsed, Some(profile)) => resolveReply(profile, resolver, timeouts.request - elapsed)
+      case (elapsed, Some(profile)) =>
+        val remaining = timeouts.request - elapsed
+        val timedOut  = IO.pure(Reply.Refused(Rejection.TimedOut))
+        if (remaining <= Duration.Zero) timedOut
+        else IO.defer(handle(profile)).timeoutTo(remaining, timedOut)
     }
     reply.subflatMap(encodeReply).flatMap(frame => transfer(timeouts.write)(socket.write(frame))).value
   }
 
   private def transfer[A](timeout: FiniteDuration)(action: IO[A]): EitherT[IO, BrokerFailure, A] =
     EitherT(attempt(Unavailable)(action).timeoutTo(timeout, IO.pure(Left(TimedOut))))
-
-  private def resolveReply(
-    profile: ProfileName,
-    resolver: CredentialResolver,
-    remaining: FiniteDuration
-  ): IO[Reply] = {
-    val timedOut = IO.pure(Reply.Refused(Rejection.TimedOut))
-    if (remaining <= Duration.Zero) timedOut
-    else
-      resolver
-        .resolve(profile)
-        .redeem(
-          _ => Reply.Refused(Rejection.ResolutionUnavailable),
-          _.fold(failure => Reply.Refused(Rejection.from(failure)), Reply.Granted(_))
-        )
-        .timeoutTo(remaining, timedOut)
-  }
 
   private def encodeReply(reply: Reply): Either[BrokerFailure, Chunk[Byte]] =
     replies.encode(reply).orElse(replies.encode(Reply.Refused(Rejection.ResponseTooLarge))).toRight(InvalidResponse)

@@ -2,7 +2,6 @@ package synnks.credenza.credentials
 
 import munit.FunSuite
 import synnks.credenza.TestFixtures.roleCredentials
-import synnks.credenza.config.model.ProfileError
 import synnks.credenza.credentials.CredentialRecovery.*
 import synnks.credenza.model.{ LoginError, SsoApiError }
 import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
@@ -72,7 +71,6 @@ class CredentialCachePolicyTests extends FunSuite {
       apiErrors(SsoApiError.AccessDenied, SsoApiError.ResourceNotFound, SsoApiError.InvalidRequest) ++
         List(
           CredentialError.Login(LoginError.SessionMismatch),
-          CredentialError.Configuration(ProfileError.ConfigMissing),
           CredentialError.ClientSetup(SetupFailure.InvalidConfiguration)
         )
     ),

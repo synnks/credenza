@@ -4,7 +4,7 @@ import cats.syntax.all.*
 import io.circe.derivation.{ Configuration, ConfiguredCodec, ConfiguredEnumCodec }
 import io.github.iltotore.iron.autoRefine
 import io.github.iltotore.iron.circe.given
-import synnks.credenza.credentials.{ CredentialFailure, CredentialRecovery }
+import synnks.credenza.credentials.CredentialRecovery
 import synnks.credenza.model.{ RoleCredentials, Secret }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
@@ -21,14 +21,6 @@ private[credenza] object BrokerProtocol {
     case InvalidRequest, TimedOut, ResolutionUnavailable, ResponseTooLarge
     case LoginRequired(session: SessionName, detail: String)
     case ResolutionFailed(recovery: CredentialRecovery, detail: String)
-  }
-
-  object Rejection {
-    def from(failure: CredentialFailure): Rejection =
-      (failure.recovery, failure.session) match {
-        case (CredentialRecovery.ReloadLogin, Some(session)) => LoginRequired(session, failure.message)
-        case (recovery, _)                                   => ResolutionFailed(recovery, failure.message)
-      }
   }
 
   enum Reply {

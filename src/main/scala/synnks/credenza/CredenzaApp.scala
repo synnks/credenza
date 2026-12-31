@@ -3,7 +3,7 @@ package synnks.credenza
 import cats.data.EitherT
 import cats.effect.{ Clock, ExitCode, IO, IOApp, ResourceIO }
 import cats.effect.std.Console
-import synnks.credenza.broker.{ BrokerFailure, BrokerProtocol, LocalBroker }
+import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerProtocol, LocalBroker }
 import synnks.credenza.broker.BrokerProtocol.Reply
 import synnks.credenza.cli.{ BrokerMessages, CliCommand }
 import synnks.credenza.credentials.CredentialError
@@ -69,6 +69,7 @@ object CredenzaApp extends IOApp {
 
   private def server(settings: BrokerSettings): ResourceIO[Either[SetupFailure | BrokerFailure, IO[Unit]]] =
     EitherT(CredentialResolution.resource(timeout = settings.timeouts.sdk))
-      .flatMapF(resolver => LocalBroker.serve(settings, resolver))
+      .map(BrokerApp.apply)
+      .flatMapF(LocalBroker.serve(settings))
       .value
 }

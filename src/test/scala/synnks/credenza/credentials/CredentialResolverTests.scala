@@ -49,7 +49,7 @@ class CredentialResolverTests extends CatsEffectSuite {
                         assertEquals(replacement, Right(next))
                         assertEquals(
                           invalid,
-                          Left(CredentialFailure(name, None, CredentialError.Configuration(ProfileError.ConfigMissing)))
+                          Left(CredentialFailure.Configuration(name, ProfileError.ConfigMissing))
                         )
                         assertEquals(total, 2)
                       }
@@ -113,7 +113,7 @@ class CredentialResolverTests extends CatsEffectSuite {
                            } yield {
                              assertEquals(cached, Right(first))
                              assertEquals(fallback, Right(first))
-                             assertEquals(expired, Left(CredentialFailure(name, Some(session.name), expiredLogin)))
+                             assertEquals(expired, Left(CredentialFailure.Resolution(name, session.name, expiredLogin)))
                              assertEquals(recovered, Right(next))
                              assertEquals(total, 4)
                            }
@@ -148,8 +148,8 @@ class CredentialResolverTests extends CatsEffectSuite {
                    } yield {
                      assertEquals(fallback, Right(first))
                      assertEquals(repeated, fallback)
-                     assertEquals(original, Left(CredentialFailure(name, Some(session.name), cause)))
-                     assertEquals(other, Left(CredentialFailure(alias, Some(session.name), cause)))
+                     assertEquals(original, Left(CredentialFailure.Resolution(name, session.name, cause)))
+                     assertEquals(other, Left(CredentialFailure.Resolution(alias, session.name, cause)))
                      assertEquals(before, 2)
                      assertEquals(recovered, Right(next))
                      assertEquals(total, 3)
@@ -182,8 +182,8 @@ class CredentialResolverTests extends CatsEffectSuite {
                        other    <- waiting.joinWithNever
                        total    <- calls.get
                      } yield {
-                       assertEquals(original, Left(CredentialFailure(name, Some(session.name), cause)))
-                       assertEquals(other, Left(CredentialFailure(alias, Some(session.name), cause)))
+                       assertEquals(original, Left(CredentialFailure.Resolution(name, session.name, cause)))
+                       assertEquals(other, Left(CredentialFailure.Resolution(alias, session.name, cause)))
                        assertEquals(total, 2)
                      }
                    }

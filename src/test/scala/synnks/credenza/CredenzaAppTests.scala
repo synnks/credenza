@@ -8,10 +8,10 @@ import io.circe.parser.parse
 import io.circe.syntax.*
 import munit.{ CatsEffectSuite, Location }
 import synnks.credenza.TestFixtures.{ processDocument, roleCredentials, roleSource, secret }
-import synnks.credenza.broker.{ BrokerFixture, BrokerProtocol }
+import synnks.credenza.broker.{ BrokerApp, BrokerFixture, BrokerProtocol }
 import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
 import synnks.credenza.credentials.{ CredentialError, CredentialResolver }
-import synnks.credenza.model.{ LoginError, RoleCredentials }
+import synnks.credenza.model.LoginError
 import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.settings.BrokerSettings
 
@@ -31,12 +31,9 @@ class CredenzaAppTests extends CatsEffectSuite {
       for {
         clock    <- IO.ref(before)
         received <- IO.ref[List[ProfileName]](Nil)
-        resolve   = new CredentialResolver(
-                      name => received.update(_ :+ name).as(Right(roleSource)),
-                      _ => clock.set(expiry).as(Right(roleCredentials(expiry)))
-                    )
+        reply     = Reply.Granted(roleCredentials(expiry))
         args      = List("credential-process", "--profile", "Dev-Alias")
-        results  <- fixture.withServer(resolve) {
+        results  <- fixture.withServer(name => received.update(_ :+ name) *> clock.set(expiry).as(reply)) {
                       for {
                         success <- run(fixture.loadSettings, args, IO.pure(before))
                         _       <- clock.set(before)
@@ -63,9 +60,11 @@ class CredenzaAppTests extends CatsEffectSuite {
     BrokerFixture.resource.use { fixture =>
       val request = run(fixture.loadSettings)
       cases.traverse_ { (error, detail) =>
-        val message =
+        val message  =
           s"AWS profile 'staging', SSO session 'Work': $detail Run `aws sso login --sso-session=Work` and try again."
-        fixture.withServer(resolver(Left(CredentialError.Login(error))))(request).map(assertFailure(_, message))
+        val resolver =
+          CredentialResolver(_ => IO.pure(Right(roleSource)), _ => IO.pure(Left(CredentialError.Login(error))))
+        fixture.withServer(BrokerApp(resolver))(request).map(assertFailure(_, message))
       } *> request.map(assertFailure(_, unavailable))
     }
   }
@@ -76,7 +75,7 @@ class CredenzaAppTests extends CatsEffectSuite {
     BrokerFixture.resource.use { fixture =>
       for {
         request <- run(fixture.loadSettings, List("credential-process", "--profile", oversized))
-        reply   <- fixture.withServer(resolver(Right(credentials)))(run(fixture.loadSettings))
+        reply   <- fixture.withServer(_ => IO.pure(Reply.Granted(credentials)))(run(fixture.loadSettings))
       } yield {
         assertFailure(request, "The credential request exceeds the broker's size limit.")
         assertFailure(reply, "The credential response exceeds the broker's size limit.")
@@ -107,7 +106,7 @@ class CredenzaAppTests extends CatsEffectSuite {
     BrokerFixture.resource.use { fixture =>
       val defaults = IO.pure(Some(BrokerSettings.default(fixture.home)))
       val args     = process ++ List("--broker-dir", fixture.settings.directory.path.toString)
-      fixture.withServer(resolver(Right(roleCredentials(expiry)))) {
+      fixture.withServer(_ => IO.pure(Reply.Granted(roleCredentials(expiry)))) {
         for {
           default  <- run(defaults)
           fromFlag <- run(defaults, args)
@@ -152,9 +151,6 @@ class CredenzaAppTests extends CatsEffectSuite {
       assertEquals(result, Invocation(ExitCode(2), Nil, List("Cannot locate the home directory for the broker.")))
     }
   }
-
-  private def resolver(result: Either[CredentialError, RoleCredentials]): CredentialResolver =
-    new CredentialResolver(_ => IO.pure(Right(roleSource)), _ => IO.pure(result))
 
   private case class Invocation(exit: ExitCode, stdout: List[String], stderr: List[String])
 
