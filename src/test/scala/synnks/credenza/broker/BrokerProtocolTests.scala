@@ -2,26 +2,44 @@ package synnks.credenza.broker
 
 import io.circe.{ Encoder, Json }
 import io.circe.syntax.*
-import munit.FunSuite
+import munit.ScalaCheckSuite
+import org.scalacheck.Prop.forAll
 import synnks.credenza.TestFixtures.{ processDocument, roleCredentials }
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.TestGenerators.given
+import synnks.credenza.broker.BrokerProtocol.{ processCredentials, replyJson, requestJson, Rejection, Reply }
 import synnks.credenza.credentials.CredentialRecovery
+import synnks.credenza.model.{ RoleCredentials, Secret }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
 import java.time.Instant
 
-class BrokerProtocolTests extends FunSuite {
+class BrokerProtocolTests extends ScalaCheckSuite {
   final private case class Extra(unexpected: Boolean) derives Encoder.AsObject
   private val extra = Extra(true).asJson
+
+  property("request JSON preserves the exact profile name") {
+    forAll { (name: ProfileName) =>
+      assertEquals(requestJson.decode(requestJson.encode(name)), Some(name))
+    }
+  }
+
+  property("granted replies and process documents preserve secrets and expiration") {
+    forAll { (key: Secret, secret: Secret, token: Secret, expiry: Instant) =>
+      val credentials = RoleCredentials(key, secret, token, expiry)
+      val granted     = Reply.Granted(credentials)
+      assertEquals(replyJson.decode(replyJson.encode(granted)), Some(granted))
+      assertEquals(processCredentials.decode(processCredentials.encode(credentials)), Some(credentials))
+    }
+  }
 
   test("accept only a valid profile name with no additional request fields") {
     final case class Request(profile: String) derives Encoder.AsObject
     val profile = ProfileName("staging")
     val request = Request(profile.value).asJson
-    assertEquals(BrokerProtocol.decodeRequest(BrokerProtocol.encodeRequest(profile)), Some(profile))
-    assertEquals(BrokerProtocol.decodeRequest(request.noSpaces), Some(profile))
-    assertEquals(BrokerProtocol.decodeRequest(Request("bad name").asJson.noSpaces), None)
-    assertEquals(BrokerProtocol.decodeRequest(request.deepMerge(extra).noSpaces), None)
+    assertEquals(requestJson.encode(profile), request.noSpaces)
+    assertEquals(requestJson.decode(request.noSpaces), Some(profile))
+    assertEquals(requestJson.decode(Request("bad name").asJson.noSpaces), None)
+    assertEquals(requestJson.decode(request.deepMerge(extra).noSpaces), None)
   }
 
   test("round-trip every rejection and validate the session name before reporting it") {
@@ -35,11 +53,11 @@ class BrokerProtocolTests extends FunSuite {
     )
     errors.foreach { error =>
       val reply = Reply.Refused(error)
-      assertEquals(BrokerProtocol.decodeReply(BrokerProtocol.encodeReply(reply)), Some(reply))
+      assertEquals(replyJson.decode(replyJson.encode(reply)), Some(reply))
     }
 
     val invalid = Reply.Refused(Rejection.LoginRequired(SessionName.assume("bad name"), "Login required."))
-    assertEquals(BrokerProtocol.decodeReply(BrokerProtocol.encodeReply(invalid)), None)
+    assertEquals(replyJson.decode(replyJson.encode(invalid)), None)
   }
 
   test("require exactly the version 1 credential fields, nonempty secrets and a valid expiration") {
@@ -47,20 +65,23 @@ class BrokerProtocolTests extends FunSuite {
       case Granted(credentials: Json)
     }
     def decode(credentials: Json): Option[Reply] =
-      BrokerProtocol.decodeReply((Response.Granted(credentials): Response).asJson.noSpaces)
+      replyJson.decode((Response.Granted(credentials): Response).asJson.noSpaces)
 
     val expiry   = Instant.parse("2030-01-01T00:00:00Z")
     val document = processDocument(expiry)
     val granted  = Reply.Granted(roleCredentials(expiry))
     assertEquals(decode(document.asJson), Some(granted))
     assertEquals(decode(document.asJson.deepMerge(extra)), None)
-    assertEquals(BrokerProtocol.decodeReply(BrokerProtocol.encodeReply(granted)), Some(granted))
+    assertEquals(processCredentials.decode(document.asJson.noSpaces), Some(roleCredentials(expiry)))
     List(
       document.copy(Version = 2),
       document.copy(AccessKeyId = ""),
       document.copy(SecretAccessKey = ""),
       document.copy(SessionToken = ""),
       document.copy(Expiration = "invalid")
-    ).foreach(invalid => assertEquals(decode(invalid.asJson), None))
+    ).foreach { invalid =>
+      assertEquals(decode(invalid.asJson), None)
+      assertEquals(processCredentials.decode(invalid.asJson.noSpaces), None)
+    }
   }
 }

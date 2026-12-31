@@ -9,8 +9,8 @@ final class CredentialResolver(profiles: ProfileSource, loader: CredentialLoader
   def resolve(profile: ProfileName): IO[Either[CredentialFailure, RoleCredentials]] = {
     val result = for {
       source <- EitherT(IO.defer(profiles.resolve(profile)))
-                  .leftMap(error => CredentialFailure(profile, None, CredentialError.Configuration(error)))
-      role   <- EitherT(loader.load(source)).leftMap(CredentialFailure(profile, Some(source.session.name), _))
+                  .leftMap(CredentialFailure.Configuration(profile, _))
+      role   <- EitherT(loader.load(source)).leftMap(CredentialFailure.Resolution(profile, source.session.name, _))
     } yield role
     result.value
   }

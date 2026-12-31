@@ -9,6 +9,7 @@ import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
 import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
 import synnks.credenza.credentials.{ CredentialLoader, CredentialResolver, ProfileSource }
 import synnks.credenza.model.ConfigNames.ProfileName
+import synnks.credenza.settings.BrokerSettings.Timeouts
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Instant
@@ -17,9 +18,10 @@ import scala.concurrent.duration.*
 class LocalBrokerTests extends CatsEffectSuite {
   private val profile       = ProfileName("staging")
   private val alias         = ProfileName("alias")
-  private val requestText   = BrokerProtocol.encodeRequest(profile)
+  private val requestText   = BrokerProtocol.requestJson.encode(profile)
   private val maxFrameBytes = 64 * 1024
   private val deadline      = 5.seconds
+  private val shortRequest  = Timeouts.default.copy(request = 1.second)
 
   test("profile aliases share a single credential load") {
     BrokerFixture.resource.use { fixture =>
@@ -33,7 +35,7 @@ class LocalBrokerTests extends CatsEffectSuite {
                         _ => loads.update(_ + 1).as(Right(credentials))
                       )
         replies    <- resolver.use(r =>
-                        fixture.withServer(r) {
+                        fixture.withServer(BrokerApp(r)) {
                           List(profile, alias).traverse(LocalBroker.request(fixture.settings, _))
                         }
                       )
@@ -65,7 +67,7 @@ class LocalBrokerTests extends CatsEffectSuite {
                         _      <- release.complete(())
                         result <- LocalBroker.request(fixture.settings, alias)
                       } yield result
-        second     <- resolver.use(r => fixture.withServer(r, 1.second)(requests)).timeout(deadline)
+        second     <- resolver.use(r => fixture.withServer(BrokerApp(r), shortRequest)(requests)).timeout(deadline)
         total      <- loads.get
       } yield {
         assertEquals(second, Right(Reply.Granted(credentials)))
@@ -92,7 +94,7 @@ class LocalBrokerTests extends CatsEffectSuite {
         first           = LocalBroker.request(impatient, profile)
         second          = started.get *> LocalBroker.request(settings, alias)
         requests        = IO.both(first.flatTap(_ => aliasRequested.get *> release.complete(())), second)
-        replies        <- resolver.use(r => fixture.withServer(r)(requests)).timeout(deadline)
+        replies        <- resolver.use(r => fixture.withServer(BrokerApp(r))(requests)).timeout(deadline)
         _              <- assertIO(loads.get, 1)
       } yield assertEquals(replies, (Left(BrokerFailure.TimedOut), Right(Reply.Granted(credentials))))
     }
@@ -101,19 +103,18 @@ class LocalBrokerTests extends CatsEffectSuite {
   test("a partial frame can finish after a second connection is served") {
     BrokerFixture.resource.use { fixture =>
       val credentials = roleCredentials(Instant.parse("2035-01-01T00:00:00Z"))
-      val resolver    = new CredentialResolver(_ => IO.pure(Right(roleSource)), _ => IO.pure(Right(credentials)))
       val request     = Chunk.array(requestText.getBytes(UTF_8))
       fixture
-        .withServer(resolver) {
+        .withServer(_ => IO.pure(Reply.Granted(credentials))) {
           fixture.connect.use { peer =>
             for {
               _     <- peer.write(request)
               other <- LocalBroker.request(fixture.settings, alias)
               _     <- peer.write(Chunk.singleton('\n'.toByte))
-              reply <- SocketFraming.read(peer)
+              reply <- BrokerProtocol.replies.read(peer.reads)
             } yield {
               assertEquals(other, Right(Reply.Granted(credentials)))
-              assertEquals(reply.flatMap(BrokerProtocol.decodeReply), Some(Reply.Granted(credentials)))
+              assertEquals(reply, Some(Reply.Granted(credentials)))
             }
           }
         }
@@ -133,11 +134,7 @@ class LocalBrokerTests extends CatsEffectSuite {
         now        <- IO.realTimeInstant
         credentials = roleCredentials(now.plusSeconds(3600))
         lookups    <- IO.ref(0)
-        resolver    = new CredentialResolver(
-                        _ => lookups.update(_ + 1).as(Right(roleSource)),
-                        _ => IO.pure(Right(credentials))
-                      )
-        replies    <- fixture.withServer(resolver) {
+        replies    <- fixture.withServer(_ => lookups.update(_ + 1).as(Reply.Granted(credentials))) {
                         List(complete, oversized, unterminated, invalidUtf8).traverse(exchange(fixture, _))
                       }
         selected   <- lookups.get
@@ -159,7 +156,7 @@ class LocalBrokerTests extends CatsEffectSuite {
         _ => IO.pure(Right(credentials))
       )
       fixture
-        .withServer(resolver) {
+        .withServer(BrokerApp(resolver)) {
           assertIO(
             LocalBroker.request(fixture.settings, profile),
             Right(Reply.Refused(Rejection.ResolutionUnavailable))
@@ -176,10 +173,8 @@ class LocalBrokerTests extends CatsEffectSuite {
     BrokerFixture.resource.use { fixture =>
       for {
         lookups <- IO.ref(0)
-        resolver =
-          new CredentialResolver(_ => lookups.update(_ + 1).as(Right(roleSource)), _ => IO.pure(Right(credentials)))
         _       <- fixture
-                     .withServer(resolver, 1.second) {
+                     .withServer(_ => lookups.update(_ + 1).as(Reply.Granted(credentials)), shortRequest) {
                        for {
                          reply <- fixture.connect.use(peer => peer.write(incomplete) *> peer.read(1))
                          _      = assertEquals(reply, None)
@@ -199,8 +194,8 @@ class LocalBrokerTests extends CatsEffectSuite {
     fixture.connect
       .use { peer =>
         // Linux can reset the connection after the reply when an oversized request leaves unread bytes.
-        (peer.write(frame) *> SocketFraming.read(peer)).map { line =>
-          line.flatMap(BrokerProtocol.decodeReply).getOrElse(fail("Expected a complete broker reply"))
+        (peer.write(frame) *> BrokerProtocol.replies.read(peer.reads)).map { reply =>
+          reply.getOrElse(fail("Expected a complete broker reply"))
         }
       }
       .timeout(deadline)

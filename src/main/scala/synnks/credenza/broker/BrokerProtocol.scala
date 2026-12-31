@@ -1,12 +1,10 @@
 package synnks.credenza.broker
 
 import cats.syntax.all.*
-import io.circe.Json
 import io.circe.derivation.{ Configuration, ConfiguredCodec, ConfiguredEnumCodec }
-import io.circe.parser.decode
-import io.circe.syntax.*
+import io.github.iltotore.iron.autoRefine
 import io.github.iltotore.iron.circe.given
-import synnks.credenza.credentials.{ CredentialFailure, CredentialRecovery }
+import synnks.credenza.credentials.CredentialRecovery
 import synnks.credenza.model.{ RoleCredentials, Secret }
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 
@@ -25,14 +23,6 @@ private[credenza] object BrokerProtocol {
     case ResolutionFailed(recovery: CredentialRecovery, detail: String)
   }
 
-  object Rejection {
-    def from(failure: CredentialFailure): Rejection =
-      (failure.recovery, failure.session) match {
-        case (CredentialRecovery.ReloadLogin, Some(session)) => LoginRequired(session, failure.message)
-        case (recovery, _)                                   => ResolutionFailed(recovery, failure.message)
-      }
-  }
-
   enum Reply {
     case Granted(credentials: RoleCredentials)
     case Refused(error: Rejection)
@@ -45,6 +35,7 @@ private[credenza] object BrokerProtocol {
     sessionToken: String,
     expiration: Instant
   ) {
+
     def credentials: Option[RoleCredentials] =
       (Secret.from(accessKeyId), Secret.from(secretAccessKey), Secret.from(sessionToken))
         .mapN(RoleCredentials(_, _, _, expiration))
@@ -53,6 +44,7 @@ private[credenza] object BrokerProtocol {
   }
 
   private object ProcessCredentials {
+
     given ConfiguredCodec[ProcessCredentials] =
       ConfiguredCodec.derived(using Configuration.default.withStrictDecoding.withPascalCaseMemberNames)
 
@@ -69,24 +61,31 @@ private[credenza] object BrokerProtocol {
   private enum WireReply derives ConfiguredCodec {
     case Granted(credentials: ProcessCredentials)
     case Refused(error: Rejection)
+
+    def toReply: Option[Reply] = this match {
+      case Granted(value) => value.credentials.map(Reply.Granted.apply)
+      case Refused(error) => Some(Reply.Refused(error))
+    }
   }
 
-  def encodeRequest(profile: ProfileName): String       = Request(profile).asJson.noSpaces
-  def decodeRequest(frame: String): Option[ProfileName] = decode[Request](frame).toOption.map(_.profile)
+  private object WireReply {
 
-  def encodeReply(reply: Reply): String = {
-    val wire = reply match {
+    def from(reply: Reply): WireReply = reply match {
       case Reply.Granted(credentials) => WireReply.Granted(ProcessCredentials.from(credentials))
       case Reply.Refused(error)       => WireReply.Refused(error)
     }
-    wire.asJson.noSpaces
   }
 
-  def decodeReply(frame: String): Option[Reply] =
-    decode[WireReply](frame).toOption.flatMap {
-      case WireReply.Granted(value) => value.credentials.map(Reply.Granted.apply)
-      case WireReply.Refused(error) => Some(Reply.Refused(error))
-    }
+  val requestJson: MessageCodec[ProfileName] =
+    MessageCodec.json[Request].imap(_.profile)(Request.apply)
 
-  def processCredentialJson(value: RoleCredentials): Json = ProcessCredentials.from(value).asJson
+  val replyJson: MessageCodec[Reply] =
+    MessageCodec.json[WireReply].imapOption(_.toReply)(WireReply.from)
+
+  val processCredentials: MessageCodec[RoleCredentials] =
+    MessageCodec.json[ProcessCredentials].imapOption(_.credentials)(ProcessCredentials.from)
+
+  private inline val MaxFrameBytes = 64 * 1024
+  private[broker] val requests     = LineCodec(requestJson, MaxFrameBytes)
+  private[broker] val replies      = LineCodec(replyJson, MaxFrameBytes)
 }

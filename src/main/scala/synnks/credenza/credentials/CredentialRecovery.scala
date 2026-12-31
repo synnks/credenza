@@ -9,7 +9,6 @@ enum CredentialRecovery {
 
 object CredentialRecovery {
   def from(error: CredentialError): CredentialRecovery = error match {
-    case CredentialError.Configuration(_)   => CheckConfiguration
     case CredentialError.Login(cause)       => fromLogin(cause)
     case CredentialError.Api(_, cause)      => fromApi(cause)
     case CredentialError.ClientSetup(cause) => fromSetup(cause)

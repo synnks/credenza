@@ -25,8 +25,8 @@ import java.util.concurrent.{ CancellationException, CompletableFuture }
 import scala.concurrent.duration.*
 
 object SsoApiClient {
-  private[sso] val MaxResponseBytes = 1024 * 1024
-  private val invalidFields         = Error.InvalidResponse(ResponseFailure.InvalidFields)
+  private[sso] inline val MaxResponseBytes = 1024 * 1024
+  private val invalidFields                = Error.InvalidResponse(ResponseFailure.InvalidFields)
 
   /** Owns the HTTP transport for the lifetime of the resolver. Regional clients are scoped to each load. */
   def roleClients(timeout: FiniteDuration): Resource[IO, Either[SetupFailure, RoleRequest.ForRegion]] =
