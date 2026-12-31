@@ -12,6 +12,8 @@ private[credenza] object BrokerDirectoryPath {
   private def join(base: Path, name: String): Path =
     Path.fromNioPath(base.toNioPath.resolve(name))
 
+  private[settings] def default(home: Path): BrokerDirectoryPath = join(home, ".credenza/run").absolute
+
   def resolve(value: String, base: Path = Path("")): Option[BrokerDirectoryPath] =
     Either
       .catchOnly[InvalidPathException](join(base, value).absolute)

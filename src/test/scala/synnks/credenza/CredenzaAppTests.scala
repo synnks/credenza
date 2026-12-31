@@ -105,7 +105,7 @@ class CredenzaAppTests extends CatsEffectSuite {
 
   test("--broker-dir selects a broker outside the default directory") {
     BrokerFixture.resource.use { fixture =>
-      val defaults = BrokerSettings.load(fixture.home)
+      val defaults = IO.pure(Some(BrokerSettings.default(fixture.home)))
       val args     = process ++ List("--broker-dir", fixture.settings.directory.path.toString)
       fixture.withServer(resolver(Right(roleCredentials(expiry)))) {
         for {
@@ -132,7 +132,7 @@ class CredenzaAppTests extends CatsEffectSuite {
 
   test("help goes to stdout and usage errors go to stderr before loading settings") {
     val unread =
-      IO.raiseError[Either[BrokerSettings.Failure, BrokerSettings]](new AssertionError("Unexpected settings load"))
+      IO.raiseError[Option[BrokerSettings]](new AssertionError("Unexpected settings load"))
     for {
       help    <- run(unread, List("serve", "--help"))
       invalid <- run(unread, List("credential-process", "--profiel", "staging"))
@@ -147,13 +147,19 @@ class CredenzaAppTests extends CatsEffectSuite {
     }
   }
 
+  test("an unavailable home directory stops dispatch and preserves the usage exit code") {
+    run(IO.pure(None)).map { result =>
+      assertEquals(result, Invocation(ExitCode(2), Nil, List("Cannot locate the home directory for the broker.")))
+    }
+  }
+
   private def resolver(result: Either[CredentialError, RoleCredentials]): CredentialResolver =
     new CredentialResolver(_ => IO.pure(Right(roleSource)), _ => IO.pure(result))
 
   private case class Invocation(exit: ExitCode, stdout: List[String], stderr: List[String])
 
   private def run(
-    settings: IO[Either[BrokerSettings.Failure, BrokerSettings]],
+    settings: IO[Option[BrokerSettings]],
     args: List[String] = process,
     now: IO[Instant] = IO.pure(expiry.minusSeconds(1))
   ): IO[Invocation] =
