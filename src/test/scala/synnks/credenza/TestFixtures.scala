@@ -3,9 +3,10 @@ package synnks.credenza
 import cats.effect.{ IO, Resource }
 import io.circe.Encoder
 import munit.{ Assertions, Location }
-import synnks.credenza.model.*
-import synnks.credenza.model.ConfigNames.SessionName
-import synnks.credenza.settings.BrokerDirectoryPath
+import synnks.credenza.aws.{ AccountId, Region, RoleCredentials, RoleName }
+import synnks.credenza.aws.config.ConfigNames.SessionName
+import synnks.credenza.aws.sso.{ SsoRoleSource, SsoSession, SsoStartUrl }
+import synnks.credenza.broker.BrokerDirectoryPath
 
 import java.nio.file.{ Files, Path }
 import java.time.Instant

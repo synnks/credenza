@@ -3,12 +3,12 @@ package synnks.credenza.broker
 import cats.effect.IO
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, session }
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
-import synnks.credenza.config.model.ProfileError
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.aws.config.model.ProfileError
+import synnks.credenza.aws.sso.{ LoginError, SsoApiError }
+import synnks.credenza.aws.sso.SsoApiError.Operation
+import synnks.credenza.broker.protocol.BrokerProtocol.{ Rejection, Reply }
 import synnks.credenza.credentials.{ CredentialError, CredentialRecovery, CredentialResolver }
-import synnks.credenza.model.{ LoginError, SsoApiError }
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.model.SsoApiError.Operation
 
 import java.time.Instant
 

@@ -2,17 +2,17 @@ package synnks.credenza.cli
 
 import cats.syntax.all.*
 import com.monovore.decline.{ Argument, Command, Help, Opts }
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.settings.BrokerDirectoryPath
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.broker.BrokerDirectoryPath
 
-private[credenza] enum CliCommand {
+private[cli] enum CliCommand {
   def directory: Option[BrokerDirectoryPath]
 
   case Serve(directory: Option[BrokerDirectoryPath])
   case CredentialProcess(directory: Option[BrokerDirectoryPath], profile: ProfileName)
 }
 
-private[credenza] object CliCommand {
+private[cli] object CliCommand {
   private given Argument[ProfileName] = Argument.from("profile") { value =>
     ProfileName.option(value).toValidNel("Invalid AWS profile name.")
   }

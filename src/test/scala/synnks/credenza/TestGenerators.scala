@@ -3,10 +3,11 @@ package synnks.credenza
 import org.scalacheck.{ Arbitrary, Gen }
 import org.scalacheck.Arbitrary.arbitrary
 import synnks.credenza.TestFixtures.{ secret, valid }
-import synnks.credenza.config.model.SsoProfile
-import synnks.credenza.model.*
-import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.model.SsoLogin.RefreshMaterial
+import synnks.credenza.aws.{ AccountId, Region, RoleName }
+import synnks.credenza.aws.config.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.aws.config.model.SsoProfile
+import synnks.credenza.aws.sso.{ SsoSession, SsoStartUrl }
+import synnks.credenza.aws.sso.SsoLogin.RefreshMaterial
 
 import java.time.Instant
 

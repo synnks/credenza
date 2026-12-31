@@ -12,11 +12,11 @@ import munit.CatsEffectSuite
 import software.amazon.awssdk.http.SdkHttpResponse
 import software.amazon.awssdk.http.async.{ AsyncExecuteRequest, SdkAsyncHttpClient }
 import synnks.credenza.TestFixtures.{ resourceText, roleSource, tempDirectory }
-import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenFixture, SsoTokenStore }
+import synnks.credenza.aws.cli.{ AwsCliProfileSource, SsoTokenFixture, SsoTokenStore }
+import synnks.credenza.aws.config.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
+import synnks.credenza.aws.sso.sdk.SsoApiClient
 import synnks.credenza.credentials.CredentialCachePolicy
-import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
-import synnks.credenza.model.SsoApiError.SetupFailure
-import synnks.credenza.sso.SsoApiClient
 
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets

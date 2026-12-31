@@ -17,9 +17,9 @@ The [README](README.md) describes the user-facing contract. Update it and the af
 
 ## Ownership
 
-- `config/reader` adapts AWS SDK profiles to immutable data. The decoders decide which profile settings are supported and construct validated domain values.
-- `awscli` owns host configuration and login-cache access; `sso` owns AWS transport. Translate infrastructure failures at those boundaries.
-- `credentials` owns resolution and cache policy; `cache` implements caching. `CredentialResolution` wires those resources together.
+- `aws/config/reader` adapts AWS SDK profiles to immutable data. The decoders decide which profile settings are supported and construct validated domain values.
+- `aws/cli` owns host configuration and login-cache access; `aws/sso/sdk` owns AWS transport. Translate infrastructure failures at those boundaries.
+- `credentials` owns resolution and cache policy; `credentials/cache` implements caching. `CredentialResolution` wires those resources together.
 
 ## Verification
 

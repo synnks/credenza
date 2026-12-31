@@ -4,12 +4,15 @@ import cats.data.EitherT
 import cats.effect.{ ExitCode, IO, IOApp }
 import cats.effect.std.Console
 import cats.syntax.all.*
-import synnks.credenza.broker.{ BrokerApp, BrokerFailure, LocalBroker }
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
+import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerSettings }
+import synnks.credenza.broker.unix.LocalBroker
 import synnks.credenza.cli.Cli
-import synnks.credenza.model.SsoApiError.SetupFailure
-import synnks.credenza.settings.BrokerSettings
 
+/** Entry point for the `credenza` command. */
 object CredenzaApp extends IOApp {
+
+  /** Runs `serve` or `credential-process`. Returns exit code 2 for usage errors and 1 for command failures. */
   def run(args: List[String]): IO[ExitCode] =
     Cli(Console[IO]).run(args, BrokerSettings.load)(LocalBroker.request, serve)
 

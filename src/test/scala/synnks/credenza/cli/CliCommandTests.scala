@@ -3,7 +3,7 @@ package synnks.credenza.cli
 import fs2.io.file.Path
 import munit.FunSuite
 import synnks.credenza.TestFixtures.brokerDirectory
-import synnks.credenza.model.ConfigNames.ProfileName
+import synnks.credenza.aws.config.ConfigNames.ProfileName
 
 class CliCommandTests extends FunSuite {
   private val staging = ProfileName("staging")

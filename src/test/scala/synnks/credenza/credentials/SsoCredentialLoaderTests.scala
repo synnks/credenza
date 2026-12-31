@@ -4,9 +4,9 @@ import cats.effect.{ IO, Resource }
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, secret, session }
-import synnks.credenza.model.*
-import synnks.credenza.model.SsoApiError.{ Operation, SetupFailure }
-import synnks.credenza.credentials.RoleRequest.ForRegion
+import synnks.credenza.aws.sso.{ LoginError, RoleRequest, SsoApiError, SsoLogin }
+import synnks.credenza.aws.sso.RoleRequest.ForRegion
+import synnks.credenza.aws.sso.SsoApiError.{ Operation, SetupFailure }
 
 import java.time.Instant
 

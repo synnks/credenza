@@ -2,9 +2,9 @@ package synnks.credenza.credentials
 
 import munit.FunSuite
 import synnks.credenza.TestFixtures.roleCredentials
+import synnks.credenza.aws.sso.{ LoginError, SsoApiError }
+import synnks.credenza.aws.sso.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
 import synnks.credenza.credentials.CredentialRecovery.*
-import synnks.credenza.model.{ LoginError, SsoApiError }
-import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
 
 import java.time.Instant
 import scala.concurrent.duration.*

@@ -2,16 +2,25 @@ package synnks.credenza.credentials
 
 import cats.data.EitherT
 import cats.effect.IO
-import synnks.credenza.model.*
-import synnks.credenza.model.SsoApiError.{ Operation, SetupFailure }
+import synnks.credenza.Secret
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.sso.{ LoginError, RoleRequest, SsoLogin, SsoRoleSource }
+import synnks.credenza.aws.sso.SsoApiError.{ Operation, SetupFailure }
 
 import java.time.Instant
 
+/** A [[CredentialLoader]] backed by the AWS CLI login cache and IAM Identity Center. */
 final class SsoCredentialLoader(
   readLogin: SsoRoleSource => IO[Either[LoginError, SsoLogin]],
   clients: RoleRequest.ForRegion,
   now: IO[Instant] = IO.realTimeInstant
 ) extends CredentialLoader {
+
+  /** Exchanges the cached access token for role credentials.
+    *
+    * Skips the request if the token expires while the client is opening.
+    * The returned credentials must still be valid after the client closes.
+    */
   def load(source: SsoRoleSource): IO[Either[CredentialError, RoleCredentials]] = {
     val result = for {
       login <- EitherT(readLogin(source)).leftMap[CredentialError](CredentialError.Login.apply)

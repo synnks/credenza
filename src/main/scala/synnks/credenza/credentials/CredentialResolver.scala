@@ -2,10 +2,16 @@ package synnks.credenza.credentials
 
 import cats.data.EitherT
 import cats.effect.IO
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.model.RoleCredentials
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.config.ConfigNames.ProfileName
 
+/** Resolves AWS profiles to temporary role credentials. */
 final class CredentialResolver(profiles: ProfileSource, loader: CredentialLoader) {
+
+  /** Looks up `profile` on every call, even when the loader caches credentials.
+    *
+    * @return the role credentials, or a [[CredentialFailure]] for the requested profile
+    */
   def resolve(profile: ProfileName): IO[Either[CredentialFailure, RoleCredentials]] = {
     val result = for {
       source <- EitherT(IO.defer(profiles.resolve(profile)))
