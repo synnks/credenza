@@ -15,7 +15,6 @@ import software.amazon.awssdk.core.interceptor.{
 import java.nio.ByteBuffer
 import java.util.Optional
 
-/** Bounds success and error bodies before the SDK buffers and unmarshals them. */
 final private[sso] class SsoResponseLimit private (dispatcher: Dispatcher[IO]) extends ExecutionInterceptor {
   override def modifyAsyncHttpResponseContent(
     context: Context.ModifyHttpResponse,

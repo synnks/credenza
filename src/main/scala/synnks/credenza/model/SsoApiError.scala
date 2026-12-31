@@ -1,5 +1,6 @@
 package synnks.credenza.model
 
+/** An SSO or OIDC request failure. */
 enum SsoApiError {
   case AccessTokenRejected, ClientRegistrationRejected, RefreshGrantRejected
   case AccessDenied, ResourceNotFound, InvalidRequest
@@ -8,6 +9,7 @@ enum SsoApiError {
   case ServiceUnavailable(status: Int)
   case UnexpectedStatus(status: Int)
 
+  /** A diagnostic suitable for the broker reply. It omits the SDK exception and response body. */
   def message: String = this match {
     case AccessTokenRejected        => "The SSO service rejected the access token."
     case ClientRegistrationRejected => "The OIDC service rejected the client registration."

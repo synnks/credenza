@@ -4,6 +4,7 @@ import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.any.Not
 import io.github.iltotore.iron.constraint.collection.Empty
 
+/** A nonempty string whose `toString` is redacted. Equality compares the underlying text. */
 opaque type Secret = Secret.Text
 
 object Secret {
@@ -11,8 +12,11 @@ object Secret {
     override def toString: String = "<redacted>"
   }
 
+  /** Returns `None` for a null or empty string. Whitespace is significant. */
   def from(value: String): Option[Secret] =
     Option(value).flatMap(_.refineOption[Not[Empty]]).map(Text.apply)
 
-  extension (secret: Secret) def value: String = secret.value
+  extension (secret: Secret)
+    /** Returns the unredacted secret. */
+    def value: String = secret.value
 }

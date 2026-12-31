@@ -9,7 +9,10 @@ import synnks.credenza.cli.Cli
 import synnks.credenza.model.SsoApiError.SetupFailure
 import synnks.credenza.settings.BrokerSettings
 
+/** Entry point for the `credenza` command. */
 object CredenzaApp extends IOApp {
+
+  /** Runs `serve` or `credential-process`. Returns exit code 2 for usage errors and 1 for command failures. */
   def run(args: List[String]): IO[ExitCode] =
     Cli(Console[IO]).run(args, BrokerSettings.load)(LocalBroker.request, serve)
 

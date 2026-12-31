@@ -10,7 +10,16 @@ import synnks.credenza.sso.SsoApiClient
 
 import scala.concurrent.duration.FiniteDuration
 
+/** Credential resolution through the AWS CLI login cache. */
 object CredentialResolution {
+
+  /** Allocates a resolver for the lifetime of a broker.
+    *
+    * All regional clients share one HTTP transport. Releasing the resolver
+    * cancels pending loads before closing the transport.
+    *
+    * `timeout` applies to each SSO request and excludes local file reads.
+    */
   def resource(
     timeout: FiniteDuration,
     profiles: ProfileSource = AwsCliProfileSource.host,

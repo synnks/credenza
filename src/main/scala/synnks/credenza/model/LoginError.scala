@@ -1,8 +1,10 @@
 package synnks.credenza.model
 
+/** A problem reading or using the AWS CLI login for a named session. */
 enum LoginError {
   case NotFound, Unreadable, SessionMismatch, ExpiredToken, InvalidRecord
 
+  /** A diagnostic that omits the cache path and token contents. */
   def message: String = this match {
     case NotFound        => "No cached SSO login was found for this session."
     case Unreadable      => "Could not read the cached SSO login."

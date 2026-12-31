@@ -3,11 +3,14 @@ package synnks.credenza.credentials
 import synnks.credenza.model.{ LoginError, SsoApiError }
 import synnks.credenza.model.SsoApiError.SetupFailure
 
+/** The action to take after a failed credential request. */
 enum CredentialRecovery {
   case RetryLater, ReloadLogin, CheckConfiguration, CheckTrust, Investigate
 }
 
 object CredentialRecovery {
+
+  /** Returns the recovery action used by the cache and the broker for `error`. */
   def from(error: CredentialError): CredentialRecovery = error match {
     case CredentialError.Login(cause)       => fromLogin(cause)
     case CredentialError.Api(_, cause)      => fromApi(cause)

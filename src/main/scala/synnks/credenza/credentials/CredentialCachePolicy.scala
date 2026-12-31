@@ -7,6 +7,12 @@ import synnks.credenza.model.RoleCredentials
 import java.time.Instant
 import scala.concurrent.duration.*
 
+/** Renewal and retry policy for cached credentials.
+  *
+  * The first lookup within `renewBefore` of expiry triggers a new load.
+  * After a transient failure the cache waits `retryDelay` before trying again
+  * and serves the previous credentials only while they remain valid.
+  */
 final case class CredentialCachePolicy(renewBefore: FiniteDuration, retryDelay: FiniteDuration) {
   import CredentialCachePolicy.*
 

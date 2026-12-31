@@ -3,6 +3,7 @@ package synnks.credenza.config.model
 import synnks.credenza.model.{ AccountId, Region as DomainRegion, RoleName, SsoStartUrl as StartUrl }
 import synnks.credenza.model.ConfigNames.SessionName
 
+/** An AWS configuration key. Only `Field[A]` keys have a decoder. */
 sealed abstract class ConfigField(val key: String)
 
 object ConfigField {

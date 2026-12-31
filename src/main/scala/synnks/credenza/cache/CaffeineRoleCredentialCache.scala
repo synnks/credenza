@@ -7,8 +7,16 @@ import synnks.credenza.credentials.{ CredentialCachePolicy, CredentialLoader }
 import synnks.credenza.credentials.CredentialCachePolicy.Entry
 import synnks.credenza.model.SsoRoleSource
 
+/** Caching syntax for `CredentialLoader`. */
 object CaffeineRoleCredentialCache {
   extension (loader: CredentialLoader) {
+
+    /** Returns a loader that caches credentials by `SsoRoleSource`.
+      *
+      * Profile aliases share both in-flight loads and retry deadlines. A caller
+      * can stop waiting without canceling the load. The cache checks expiry again
+      * after the wait, including when it falls back to older credentials.
+      */
     def cached(
       policy: CredentialCachePolicy = CredentialCachePolicy.default,
       maximumSize: Long :| Positive0 = 256L

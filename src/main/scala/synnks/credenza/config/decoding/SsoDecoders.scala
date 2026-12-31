@@ -15,6 +15,7 @@ private[config] object SsoDecoders {
     accountId: Field[AccountId],
     roleName: Field[RoleName]
   ) {
+
     val all: NonEmptyList[ConfigField] = NonEmptyList.of(session, accountId, roleName)
   }
 

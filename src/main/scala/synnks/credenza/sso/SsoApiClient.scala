@@ -24,11 +24,15 @@ import java.time.Instant
 import java.util.concurrent.{ CancellationException, CompletableFuture }
 import scala.concurrent.duration.*
 
+/** Unsigned AWS SDK clients for IAM Identity Center and OIDC. */
 object SsoApiClient {
   private[sso] inline val MaxResponseBytes = 1024 * 1024
   private val invalidFields                = Error.InvalidResponse(ResponseFailure.InvalidFields)
 
-  /** Owns the HTTP transport for the lifetime of the resolver. Regional clients are scoped to each load. */
+  /** Opens a shared HTTP transport and returns a factory for regional role clients.
+    * Each client must be released before the factory goes out of scope.
+    * SDK retries are disabled.
+    */
   def roleClients(timeout: FiniteDuration): Resource[IO, Either[SetupFailure, RoleRequest.ForRegion]] =
     roleClientsWithTransport(
       Resource.fromAutoCloseable(IO.blocking(NettyNioAsyncHttpClient.builder().sslProvider(SslProvider.JDK).build())),

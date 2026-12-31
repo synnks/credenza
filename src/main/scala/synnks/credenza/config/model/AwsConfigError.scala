@@ -3,6 +3,7 @@ package synnks.credenza.config.model
 import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
 import AwsConfigError.Section
 
+/** A syntax error, missing section or invalid setting in the AWS config file. */
 enum AwsConfigError {
   case InvalidSyntax
   case ProfileNotFound(name: ProfileName)
@@ -11,6 +12,7 @@ enum AwsConfigError {
   case InvalidSetting(section: Section, setting: ConfigField, expected: String)
   case UnsupportedProfile(profile: ProfileName, setting: ConfigField)
 
+  /** A diagnostic that identifies the offending section or key without quoting the rejected value. */
   def message: String = this match {
     case InvalidSyntax                              => "Invalid AWS config syntax; check section headers and key=value entries."
     case ProfileNotFound(name)                      => s"AWS profile '${name.value}' was not found."
@@ -29,6 +31,7 @@ object AwsConfigError {
     case Profile(name: ProfileName)
     case Session(name: SessionName)
 
+    /** The section header, e.g. `[profile staging]` or `[default]`. */
     def label: String = this match {
       case Profile(name) if name.value == "default" => "[default]"
       case Profile(name)                            => s"[profile ${name.value}]"
