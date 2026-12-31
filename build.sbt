@@ -9,7 +9,6 @@ val CatsCoreVersion        = "2.13.0"
 val CatsEffectVersion      = "3.7.1"
 val CaffeineVersion        = "3.3.1"
 val CirceVersion           = "0.14.17"
-val PureConfigVersion      = "0.17.12"
 val DeclineVersion         = "2.6.2"
 val Fs2Version             = "3.14.0"
 val IronVersion            = "3.4.1"
@@ -31,9 +30,6 @@ lazy val It              = config("it").extend(Runtime)
 lazy val integrationTest = taskKey[Unit]("Run all JVM integration tests with managed fixtures")
 
 libraryDependencies ++= Seq(
-  "com.github.pureconfig" %% "pureconfig-cats-effect"    % PureConfigVersion,
-  "com.github.pureconfig" %% "pureconfig-generic-scala3" % PureConfigVersion,
-
   "software.amazon.awssdk"        % "profiles"             % AwsSdkVersion,
   ("software.amazon.awssdk"       % "sso"                  % AwsSdkVersion).exclude("software.amazon.awssdk" % "apache5-client"),
   ("software.amazon.awssdk"       % "ssooidc"              % AwsSdkVersion).exclude("software.amazon.awssdk" % "apache5-client"),

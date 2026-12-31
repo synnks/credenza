@@ -14,6 +14,8 @@ import synnks.credenza.settings.{ BrokerDirectoryPath, BrokerSettings }
 import scala.concurrent.duration.{ Duration, FiniteDuration }
 
 private[credenza] object LocalBroker {
+  private inline val MaxConcurrentHandlers = 16
+
   def serve(
     settings: BrokerSettings,
     resolver: CredentialResolver
@@ -22,7 +24,7 @@ private[credenza] object LocalBroker {
       // parJoin keeps each accepted socket's resource scope open until its handler finishes.
       listener.accept
         .map(socket => Stream.eval(handle(socket, settings, resolver)))
-        .parJoin(settings.maxConcurrentHandlers)
+        .parJoin(MaxConcurrentHandlers)
         .compile
         .drain
     }.value

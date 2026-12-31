@@ -66,11 +66,10 @@ class NativeExecutableIntegrationTests extends CatsEffectSuite {
     }
 
   private def fixture(executable: Path): ResourceIO[Fixture] =
-    for {
-      // The macOS per-user temp path can exceed the Unix socket limit with the default nested directory.
-      home     <- Files[IO].tempDirectory(Some(Path("/tmp")), "cd-", None)
-      settings <- BrokerSettings.load(home).map(_.fold(e => fail(e.message), identity)).toResource
-    } yield new Fixture(executable, home, settings)
+    // The macOS per-user temp path can exceed the Unix socket limit with the default nested directory.
+    Files[IO].tempDirectory(Some(Path("/tmp")), "cd-", None).map { home =>
+      new Fixture(executable, home, BrokerSettings.default(home))
+    }
 
   final private class Fixture(executable: Path, val home: Path, val settings: BrokerSettings) {
     private def command(awsConfig: Path, args: List[String]): ManagedChild =

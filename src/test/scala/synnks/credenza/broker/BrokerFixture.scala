@@ -13,7 +13,7 @@ import synnks.credenza.settings.BrokerSettings
 import scala.concurrent.duration.FiniteDuration
 
 final private[credenza] class BrokerFixture private (val home: Path, val settings: BrokerSettings) {
-  val loadSettings: IO[Either[BrokerSettings.Failure, BrokerSettings]] = IO.pure(Right(settings))
+  val loadSettings: IO[Option[BrokerSettings]] = IO.pure(Some(settings))
 
   def connect: ResourceIO[Socket[IO]] = BrokerFixture.success(LocalBroker.connect(settings.directory))
 
@@ -48,9 +48,7 @@ private[credenza] object BrokerFixture extends Assertions {
     resource.map(_.fold(error => fail(s"Unexpected broker failure: $error"), identity))
 
   def resource: ResourceIO[BrokerFixture] =
-    for {
-      home     <- Files[IO].tempDirectory(None, "cd-", None)
-      defaults <- BrokerSettings.load(home).map(_.fold(e => fail(e.message), identity)).toResource
-      settings  = defaults.copy(directory = brokerDirectory(home.resolve("run")))
-    } yield new BrokerFixture(home, settings)
+    Files[IO].tempDirectory(None, "cd-", None).map { home =>
+      new BrokerFixture(home, BrokerSettings(brokerDirectory(home.resolve("run"))))
+    }
 }

@@ -20,7 +20,7 @@ object CredenzaApp extends IOApp {
     args: List[String],
     output: String => IO[Unit],
     errorOutput: String => IO[Unit],
-    loadSettings: IO[Either[BrokerSettings.Failure, BrokerSettings]] = BrokerSettings.load,
+    loadSettings: IO[Option[BrokerSettings]] = BrokerSettings.load,
     currentTime: IO[Instant] = Clock[IO].realTimeInstant
   ): IO[ExitCode] = IO
     .defer {
@@ -29,8 +29,8 @@ object CredenzaApp extends IOApp {
         case Left(help)                        => errorOutput(help.toString).as(ExitCode(2))
         case Right(command)                    =>
           loadSettings.flatMap {
-            case Left(failure)   => errorOutput(failure.message).as(ExitCode(2))
-            case Right(settings) => execute(command, settings, output, errorOutput, currentTime)
+            case None           => errorOutput("Cannot locate the home directory for the broker.").as(ExitCode(2))
+            case Some(settings) => execute(command, settings, output, errorOutput, currentTime)
           }
       }
     }

@@ -1,7 +1,4 @@
 {
-  "resources": [
-    { "glob": "reference.conf" }
-  ],
   "reflection": [
     {
       "condition": { "typeReached": "com.github.benmanes.caffeine.cache.LocalCacheFactory" },
