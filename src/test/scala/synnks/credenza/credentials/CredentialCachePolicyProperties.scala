@@ -24,8 +24,7 @@ class CredentialCachePolicyProperties extends ScalaCheckSuite {
   property("renewal respects any generated margin without extending credential validity") {
     forAllNoShrink(expirations, lifetimes, margins) { (expiresAt, lifetime, margin) =>
       val value      = roleCredentials(expiresAt)
-      val configured =
-        CredentialCachePolicy.from(margin.nanos, 30.seconds).toOption.getOrElse(fail("Invalid test policy"))
+      val configured = policy.copy(renewBefore = margin.nanos)
       val observedAt = value.expiration.minusNanos(lifetime)
       val entry      = configured.update(None, Right(value), observedAt, elapsed)
       val boundary   = value.expiration.minusNanos(margin)
@@ -40,8 +39,7 @@ class CredentialCachePolicyProperties extends ScalaCheckSuite {
   property("retry cooldown uses only monotonic time and cannot prolong fallback validity") {
     forAllNoShrink(expirations, lifetimes, cooldowns, elapsedTimes) { (expiresAt, lifetime, cooldown, elapsedNanos) =>
       val value       = roleCredentials(expiresAt)
-      val configured  =
-        CredentialCachePolicy.from(5.minutes, cooldown.nanos).toOption.getOrElse(fail("Invalid test policy"))
+      val configured  = policy.copy(retryDelay = cooldown.nanos)
       val attemptedAt = value.expiration.minusNanos(lifetime)
       val started     = elapsedNanos.nanos
       val available   = configured.update(None, Right(value), attemptedAt, started)

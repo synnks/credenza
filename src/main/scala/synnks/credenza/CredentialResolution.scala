@@ -1,30 +1,30 @@
 package synnks.credenza
 
 import cats.data.EitherT
-import cats.effect.{ Clock, IO, Resource }
+import cats.effect.ResourceIO
 import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenStore }
-import synnks.credenza.cache.CaffeineRoleCredentialCache
+import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
 import synnks.credenza.credentials.*
 import synnks.credenza.model.SsoApiError.SetupFailure
 import synnks.credenza.sso.SsoApiClient
 
-import scala.concurrent.duration.*
+import scala.concurrent.duration.FiniteDuration
 
 object CredentialResolution {
   def resource(
+    timeout: FiniteDuration,
     profiles: ProfileSource = AwsCliProfileSource.host,
-    policy: CredentialCachePolicy = CredentialCachePolicy.default,
-    timeout: FiniteDuration = 30.seconds
-  ): Resource[IO, Either[SetupFailure, CredentialResolver]] =
+    policy: CredentialCachePolicy = CredentialCachePolicy.default
+  ): ResourceIO[Either[SetupFailure, CredentialResolver]] =
     resourceWithClients(profiles, policy, SsoApiClient.roleClients(timeout))
 
   private[credenza] def resourceWithClients(
     profiles: ProfileSource,
     policy: CredentialCachePolicy,
-    clients: Resource[IO, Either[SetupFailure, RoleRequest.ForRegion]]
-  ): Resource[IO, Either[SetupFailure, CredentialResolver]] =
+    clients: ResourceIO[Either[SetupFailure, RoleRequest.ForRegion]]
+  ): ResourceIO[Either[SetupFailure, CredentialResolver]] =
     EitherT(clients).semiflatMap { forRegion =>
-      val loader = new SsoCredentialLoader(SsoTokenStore.read, forRegion, Clock[IO].realTimeInstant)
-      CaffeineRoleCredentialCache.resource(loader, policy).map(cache => new CredentialResolver(profiles, cache))
+      val loader = SsoCredentialLoader(SsoTokenStore.read, forRegion)
+      loader.cached(policy).map(CredentialResolver(profiles, _))
     }.value
 }

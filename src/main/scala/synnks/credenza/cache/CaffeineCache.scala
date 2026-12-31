@@ -4,6 +4,8 @@ import cats.effect.{ IO, Ref, Resource }
 import cats.effect.std.{ Mutex, Supervisor }
 import cats.syntax.all.*
 import com.github.benmanes.caffeine.cache.{ AsyncCache, Caffeine }
+import io.github.iltotore.iron.:|
+import io.github.iltotore.iron.constraint.numeric.Positive0
 
 import java.util.concurrent.{ CancellationException, CompletableFuture, Future }
 import scala.jdk.CollectionConverters.*
@@ -82,7 +84,7 @@ private[cache] object CaffeineCache {
     case Load(future: CompletableFuture[V], previous: Option[V])
   }
 
-  def resource[K, V](load: (K, Option[V]) => IO[V], maximumSize: Long): Resource[IO, CaffeineCache[K, V]] =
+  def resource[K, V](load: (K, Option[V]) => IO[V], maximumSize: Long :| Positive0): Resource[IO, CaffeineCache[K, V]] =
     for {
       context    <- Resource.executionContext[IO]
       underlying <-
