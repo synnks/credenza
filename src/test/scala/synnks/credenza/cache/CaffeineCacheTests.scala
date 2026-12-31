@@ -4,12 +4,20 @@ import cats.effect.{ IO, Resource }
 import cats.effect.std.CountDownLatch
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
+import io.github.iltotore.iron.autoRefine
 import munit.CatsEffectSuite
 
 import java.util.concurrent.CancellationException
 import scala.concurrent.duration.*
 
 class CaffeineCacheTests extends CatsEffectSuite {
+  test("zero capacity is supported and negative capacities fail to compile") {
+    assert(compileErrors("CaffeineCache.resource[String, Int]((_, _) => IO.pure(1), -1L)").nonEmpty)
+    CaffeineCache.resource[String, Int]((_, _) => IO.pure(1), 0L).use { cache =>
+      assertIO(cache.get("role", _ => false), 1)
+    }
+  }
+
   List(false, true).foreach { refreshing =>
     test(s"share ${
         if (refreshing) "renewals" else "loads"
@@ -23,7 +31,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
                        if (key == "other") IO.pure(3)
                        else if (refreshing && previous.isEmpty) IO.pure(1)
                        else calls.update(_ + 1) *> started.complete(()).void *> release.get.as(2)
-          _       <- CaffeineCache.resource(load, 16).use { cache =>
+          _       <- CaffeineCache.resource(load, 16L).use { cache =>
                        for {
                          _          <- cache.get("role", _ => false).void.whenA(refreshing)
                          initiating <- cache.get("role", _ == 1).start
@@ -57,7 +65,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
                              else (started.complete(()).void *> IO.never[Int]).onCancel(stopped.set(true))
           allocated     <- Resource
                              .make(IO.unit)(_ => stopped.get.map(assert(_)))
-                             .flatMap(_ => CaffeineCache.resource(load, 16))
+                             .flatMap(_ => CaffeineCache.resource(load, 16L))
                              .allocated
           (cache, close) = allocated
           _             <- cache.get("role", _ => false).void.whenA(refreshing)
@@ -79,7 +87,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
                      case 0 => IO.raiseError[Int](new IllegalStateException("synthetic-secret"))
                      case _ => IO.pure(2)
                    }
-        _     <- CaffeineCache.resource(load, 16).use { cache =>
+        _     <- CaffeineCache.resource(load, 16L).use { cache =>
                    for {
                      failure <- interceptIO[CaffeineCache.LoadFailed](cache.get("role", _ => false))
                      result  <- cache.get("role", _ => false)
@@ -103,7 +111,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
                      case 0 => IO.canceled *> IO.never[Int]
                      case _ => IO.pure(2)
                    }
-        _     <- CaffeineCache.resource(load, 16).use { cache =>
+        _     <- CaffeineCache.resource(load, 16L).use { cache =>
                    for {
                      waiter  <- cache.get("role", _ => false).start
                      outcome <- waiter.join
@@ -121,7 +129,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
     TestControl.executeEmbed {
       for {
         handled   <- IO.ref(false)
-        _         <- CaffeineCache.resource[String, Int]((_, _) => IO.canceled *> IO.pure(0), 16).use { cache =>
+        _         <- CaffeineCache.resource[String, Int]((_, _) => IO.canceled *> IO.pure(0), 16L).use { cache =>
                        val check = interceptIO[CancellationException](cache.get("role", _ => false)) *> handled.set(true)
                        check.uncancelable.start.flatMap(_.join)
                      }
@@ -138,7 +146,7 @@ class CaffeineCacheTests extends CatsEffectSuite {
       _        <- CaffeineCache
                     .resource[String, Int](
                       (_, previous) => if (previous.isEmpty) IO.pure(1) else calls.update(_ + 1) *> arrivals.await.as(2),
-                      16
+                      16L
                     )
                     .use { cache =>
                       val resolve = arrivals.release *> cache.get("role", _ == 1)

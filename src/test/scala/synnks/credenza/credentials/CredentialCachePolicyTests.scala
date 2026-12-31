@@ -3,7 +3,6 @@ package synnks.credenza.credentials
 import munit.FunSuite
 import synnks.credenza.TestFixtures.roleCredentials
 import synnks.credenza.config.model.ProfileError
-import synnks.credenza.credentials.CredentialCachePolicy.Error
 import synnks.credenza.credentials.CredentialRecovery.*
 import synnks.credenza.model.{ LoginError, SsoApiError }
 import synnks.credenza.model.SsoApiError.{ Operation, ResponseFailure, SetupFailure }
@@ -28,14 +27,10 @@ class CredentialCachePolicyTests extends FunSuite {
     assert(!expired.needsLoad(now, elapsed))
   }
 
-  test("reject invalid policy settings with typed errors") {
-    List(
-      (Duration.Zero - 1.second, 30.seconds, Error.NegativeRenewalMargin),
-      (5.minutes, Duration.Zero, Error.NonPositiveRetryDelay),
-      (5.minutes, Duration.Zero - 1.second, Error.NonPositiveRetryDelay)
-    ).foreach { (margin, retry, expected) =>
-      assertEquals(CredentialCachePolicy.from(margin, retry), Left(expected))
-    }
+  test("a zero renewal margin starts renewal precisely at expiration") {
+    val entry = policy.copy(renewBefore = Duration.Zero).update(None, Right(credentials), now, elapsed)
+    assert(!entry.needsLoad(credentials.expiration.minusNanos(1), elapsed))
+    assert(entry.needsLoad(credentials.expiration, elapsed))
   }
 
   private def apiErrors(errors: SsoApiError*): List[CredentialError] =

@@ -7,10 +7,7 @@ import synnks.credenza.model.RoleCredentials
 import java.time.Instant
 import scala.concurrent.duration.*
 
-final class CredentialCachePolicy private (
-  val renewBefore: FiniteDuration,
-  val retryDelay: FiniteDuration
-) {
+final case class CredentialCachePolicy(renewBefore: FiniteDuration, retryDelay: FiniteDuration) {
   import CredentialCachePolicy.*
 
   private[credenza] def update(
@@ -33,16 +30,7 @@ final class CredentialCachePolicy private (
 }
 
 object CredentialCachePolicy {
-  val default: CredentialCachePolicy = new CredentialCachePolicy(5.minutes, 30.seconds)
-
-  enum Error {
-    case NegativeRenewalMargin, NonPositiveRetryDelay
-  }
-
-  def from(renewBefore: FiniteDuration, retryDelay: FiniteDuration): Either[Error, CredentialCachePolicy] =
-    if (renewBefore < Duration.Zero) Left(Error.NegativeRenewalMargin)
-    else if (retryDelay <= Duration.Zero) Left(Error.NonPositiveRetryDelay)
-    else Right(new CredentialCachePolicy(renewBefore, retryDelay))
+  val default: CredentialCachePolicy = CredentialCachePolicy(renewBefore = 5.minutes, retryDelay = 30.seconds)
 
   private[credenza] enum Entry {
     case Available(credentials: RoleCredentials, renewAt: Instant)

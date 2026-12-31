@@ -1,6 +1,8 @@
 package synnks.credenza.cache
 
 import cats.effect.{ IO, ResourceIO }
+import io.github.iltotore.iron.*
+import io.github.iltotore.iron.constraint.numeric.Positive0
 import synnks.credenza.credentials.{ CredentialCachePolicy, CredentialLoader }
 import synnks.credenza.credentials.CredentialCachePolicy.Entry
 import synnks.credenza.model.SsoRoleSource
@@ -9,7 +11,7 @@ object CaffeineRoleCredentialCache {
   extension (loader: CredentialLoader) {
     def cached(
       policy: CredentialCachePolicy = CredentialCachePolicy.default,
-      maximumSize: Long = 256L
+      maximumSize: Long :| Positive0 = 256L
     ): ResourceIO[CredentialLoader] =
       CaffeineCache
         .resource[SsoRoleSource, Entry](
