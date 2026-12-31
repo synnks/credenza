@@ -1,15 +1,17 @@
 package synnks.credenza
 
 import cats.effect.{ ExitCode, IO }
+import cats.effect.testkit.TestConsole
 import cats.syntax.all.*
 import fs2.Chunk
-import fs2.io.file.Files
+import fs2.io.file.{ Files, Path }
 import io.circe.parser.parse
 import io.circe.syntax.*
 import munit.{ CatsEffectSuite, Location }
 import synnks.credenza.TestFixtures.{ processDocument, roleCredentials, roleSource, secret }
-import synnks.credenza.broker.{ BrokerApp, BrokerFixture, BrokerProtocol }
+import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerFixture, BrokerProtocol, LocalBroker }
 import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.cli.Cli
 import synnks.credenza.credentials.{ CredentialError, CredentialResolver }
 import synnks.credenza.model.LoginError
 import synnks.credenza.model.ConfigNames.ProfileName
@@ -83,21 +85,30 @@ class CredenzaAppTests extends CatsEffectSuite {
     }
   }
 
-  test("timeouts and malformed replies report one diagnostic and leave stdout empty") {
+  test("client and resolution timeouts produce distinct diagnostics without writing credentials") {
+    val settings = IO.pure(Some(BrokerSettings.default(Path("synthetic-home"))))
+    for {
+      client <- run(settings, request = (_, _) => IO.pure(Left(BrokerFailure.TimedOut)))
+      broker <- run(settings, request = (_, _) => IO.pure(Right(Reply.Refused(Rejection.TimedOut))))
+    } yield {
+      assertFailure(client, "The Credenza broker request timed out.")
+      assertFailure(broker, "Credential resolution timed out.")
+    }
+  }
+
+  test("malformed replies report one diagnostic and leave stdout empty") {
     val credentials = roleCredentials(expiry)
     val granted     = BrokerProtocol.replyJson.encode(Reply.Granted(credentials))
-    val timedOut    = BrokerProtocol.replyJson.encode(Reply.Refused(Rejection.TimedOut))
     val invalid     = "The Credenza broker returned an invalid response."
     val index       = granted.indexOf(credentials.accessKeyId.value)
     assert(index >= 0)
     val cases       = List(
-      Chunk.array(s"$timedOut\n".getBytes(UTF_8))                            -> "Credential resolution timed out.",
-      Chunk.array(s"$granted\n".getBytes(UTF_8).updated(index, 0xff.toByte)) -> invalid,
-      Chunk.array(granted.getBytes(UTF_8))                                   -> invalid
+      Chunk.array(s"$granted\n".getBytes(UTF_8).updated(index, 0xff.toByte)),
+      Chunk.array(granted.getBytes(UTF_8))
     )
     BrokerFixture.resource.use { fixture =>
-      cases.traverse_ { (frame, message) =>
-        fixture.withReply(frame)(run(fixture.loadSettings)).map(assertFailure(_, message))
+      cases.traverse_ { frame =>
+        fixture.withReply(frame)(run(fixture.loadSettings)).map(assertFailure(_, invalid))
       }
     }
   }
@@ -147,7 +158,7 @@ class CredenzaAppTests extends CatsEffectSuite {
   }
 
   test("an unavailable home directory stops dispatch and preserves the usage exit code") {
-    run(IO.pure(None)).map { result =>
+    run(IO.pure(None), request = (_, _) => IO(fail("Unexpected broker request"))).map { result =>
       assertEquals(result, Invocation(ExitCode(2), Nil, List("Cannot locate the home directory for the broker.")))
     }
   }
@@ -157,21 +168,16 @@ class CredenzaAppTests extends CatsEffectSuite {
   private def run(
     settings: IO[Option[BrokerSettings]],
     args: List[String] = process,
-    now: IO[Instant] = IO.pure(expiry.minusSeconds(1))
+    now: IO[Instant] = IO.pure(expiry.minusSeconds(1)),
+    request: (BrokerSettings, ProfileName) => IO[Either[BrokerFailure, Reply]] = LocalBroker.request
   ): IO[Invocation] =
-    for {
-      out    <- IO.ref[List[String]](Nil)
-      err    <- IO.ref[List[String]](Nil)
-      exit   <- CredenzaApp.runCommand(
-                  args,
-                  line => out.update(_ :+ line),
-                  line => err.update(_ :+ line),
-                  settings,
-                  now
-                )
-      stdout <- out.get
-      stderr <- err.get
-    } yield Invocation(exit, stdout, stderr)
+    TestConsole.resource[IO].use { (console, _, inspector) =>
+      for {
+        exit   <- Cli(console, now).run(args, settings)(request, CredenzaApp.serve)
+        stdout <- inspector.stdOut
+        stderr <- inspector.stdErr
+      } yield Invocation(exit, stdout.linesIterator.toList, stderr.linesIterator.toList)
+    }
 
   private def assertFailure(result: Invocation, message: String)(using Location): Unit = {
     assertEquals(result.exit, ExitCode.Error)
