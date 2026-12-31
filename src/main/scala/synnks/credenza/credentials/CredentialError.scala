@@ -1,7 +1,7 @@
 package synnks.credenza.credentials
 
-import synnks.credenza.model.{ LoginError, SsoApiError }
-import synnks.credenza.model.SsoApiError.{ Operation, SetupFailure }
+import synnks.credenza.aws.sso.{ LoginError, SsoApiError }
+import synnks.credenza.aws.sso.SsoApiError.{ Operation, SetupFailure }
 
 /** A failure to load credentials for a role, independent of the requesting profile. */
 enum CredentialError {

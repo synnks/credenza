@@ -5,11 +5,12 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import synnks.credenza.TestFixtures.{ roleCredentials, roleSource, session }
-import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
-import synnks.credenza.config.model.ProfileError
-import synnks.credenza.model.*
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.model.SsoApiError.Operation
+import synnks.credenza.aws.AccountId
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.aws.config.model.ProfileError
+import synnks.credenza.aws.sso.{ LoginError, SsoApiError, SsoRoleSource }
+import synnks.credenza.aws.sso.SsoApiError.Operation
+import synnks.credenza.credentials.cache.CaffeineRoleCredentialCache.cached
 
 import java.time.Instant
 import scala.concurrent.duration.*

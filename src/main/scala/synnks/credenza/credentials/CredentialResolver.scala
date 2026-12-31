@@ -2,8 +2,8 @@ package synnks.credenza.credentials
 
 import cats.data.EitherT
 import cats.effect.IO
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.model.RoleCredentials
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.config.ConfigNames.ProfileName
 
 /** Resolves AWS profiles to temporary role credentials. */
 final class CredentialResolver(profiles: ProfileSource, loader: CredentialLoader) {

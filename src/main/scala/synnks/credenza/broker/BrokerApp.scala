@@ -1,9 +1,9 @@
 package synnks.credenza.broker
 
 import cats.effect.IO
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.broker.protocol.BrokerProtocol.{ Rejection, Reply }
 import synnks.credenza.credentials.{ CredentialFailure, CredentialRecovery, CredentialResolver }
-import synnks.credenza.model.ConfigNames.ProfileName
 
 final private[credenza] class BrokerApp(resolver: CredentialResolver) extends Function1[ProfileName, IO[Reply]] {
   override def apply(profile: ProfileName): IO[Reply] =

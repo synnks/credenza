@@ -1,7 +1,7 @@
 package synnks.credenza.credentials
 
-import synnks.credenza.model.{ LoginError, SsoApiError }
-import synnks.credenza.model.SsoApiError.SetupFailure
+import synnks.credenza.aws.sso.{ LoginError, SsoApiError }
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
 
 /** The action to take after a failed credential request. */
 enum CredentialRecovery {

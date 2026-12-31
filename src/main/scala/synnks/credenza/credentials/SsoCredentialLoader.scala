@@ -2,8 +2,10 @@ package synnks.credenza.credentials
 
 import cats.data.EitherT
 import cats.effect.IO
-import synnks.credenza.model.*
-import synnks.credenza.model.SsoApiError.{ Operation, SetupFailure }
+import synnks.credenza.Secret
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.sso.{ LoginError, RoleRequest, SsoLogin, SsoRoleSource }
+import synnks.credenza.aws.sso.SsoApiError.{ Operation, SetupFailure }
 
 import java.time.Instant
 

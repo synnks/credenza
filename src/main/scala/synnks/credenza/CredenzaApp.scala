@@ -4,10 +4,10 @@ import cats.data.EitherT
 import cats.effect.{ ExitCode, IO, IOApp }
 import cats.effect.std.Console
 import cats.syntax.all.*
-import synnks.credenza.broker.{ BrokerApp, BrokerFailure, LocalBroker }
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
+import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerSettings }
+import synnks.credenza.broker.unix.LocalBroker
 import synnks.credenza.cli.Cli
-import synnks.credenza.model.SsoApiError.SetupFailure
-import synnks.credenza.settings.BrokerSettings
 
 /** Entry point for the `credenza` command. */
 object CredenzaApp extends IOApp {

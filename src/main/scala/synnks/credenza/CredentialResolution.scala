@@ -2,11 +2,12 @@ package synnks.credenza
 
 import cats.data.EitherT
 import cats.effect.ResourceIO
-import synnks.credenza.awscli.{ AwsCliProfileSource, SsoTokenStore }
-import synnks.credenza.cache.CaffeineRoleCredentialCache.cached
+import synnks.credenza.aws.cli.{ AwsCliProfileSource, SsoTokenStore }
+import synnks.credenza.aws.sso.RoleRequest
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
+import synnks.credenza.aws.sso.sdk.SsoApiClient
 import synnks.credenza.credentials.*
-import synnks.credenza.model.SsoApiError.SetupFailure
-import synnks.credenza.sso.SsoApiClient
+import synnks.credenza.credentials.cache.CaffeineRoleCredentialCache.cached
 
 import scala.concurrent.duration.FiniteDuration
 

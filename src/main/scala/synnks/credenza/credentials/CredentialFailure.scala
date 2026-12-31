@@ -1,7 +1,7 @@
 package synnks.credenza.credentials
 
-import synnks.credenza.config.model.ProfileError
-import synnks.credenza.model.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.aws.config.ConfigNames.{ ProfileName, SessionName }
+import synnks.credenza.aws.config.model.ProfileError
 
 /** A failed request for an AWS profile.
   *

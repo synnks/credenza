@@ -1,10 +1,10 @@
 package synnks.credenza.cli
 
 import synnks.credenza.broker.BrokerFailure
-import synnks.credenza.broker.BrokerProtocol.Rejection
+import synnks.credenza.broker.protocol.BrokerProtocol.Rejection
 import synnks.credenza.credentials.CredentialRecovery
 
-private[credenza] object BrokerMessages {
+private[cli] object BrokerMessages {
   def failure(error: BrokerFailure): String = error match {
     case BrokerFailure.InvalidDirectory =>
       "Cannot use the broker directory. Choose a dedicated directory with permissions 0700."

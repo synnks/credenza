@@ -1,7 +1,8 @@
 package synnks.credenza.credentials
 
 import cats.effect.IO
-import synnks.credenza.model.{ RoleCredentials, SsoRoleSource }
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.sso.SsoRoleSource
 
 /** A source of temporary credentials for an SSO role. */
 trait CredentialLoader {

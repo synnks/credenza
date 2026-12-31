@@ -9,13 +9,14 @@ import io.circe.parser.parse
 import io.circe.syntax.*
 import munit.{ CatsEffectSuite, Location }
 import synnks.credenza.TestFixtures.{ processDocument, roleCredentials, roleSource, secret }
-import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerFixture, BrokerProtocol, LocalBroker }
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.aws.sso.LoginError
+import synnks.credenza.broker.{ BrokerApp, BrokerFailure, BrokerSettings }
+import synnks.credenza.broker.protocol.BrokerProtocol
+import synnks.credenza.broker.protocol.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.broker.unix.{ BrokerFixture, LocalBroker }
 import synnks.credenza.cli.Cli
 import synnks.credenza.credentials.{ CredentialError, CredentialResolver }
-import synnks.credenza.model.LoginError
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.settings.BrokerSettings
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Instant

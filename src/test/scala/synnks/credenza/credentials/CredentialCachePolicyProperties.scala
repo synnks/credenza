@@ -5,8 +5,9 @@ import org.scalacheck.{ Arbitrary, Gen }
 import org.scalacheck.Prop.*
 import synnks.credenza.TestFixtures.{ roleCredentials, secret }
 import synnks.credenza.TestGenerators.given
-import synnks.credenza.model.{ RoleCredentials, SsoApiError }
-import synnks.credenza.model.SsoApiError.Operation
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.sso.SsoApiError
+import synnks.credenza.aws.sso.SsoApiError.Operation
 
 import java.time.Instant
 import scala.concurrent.duration.*

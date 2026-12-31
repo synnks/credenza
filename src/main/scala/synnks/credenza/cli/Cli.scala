@@ -4,13 +4,13 @@ import cats.data.OptionT
 import cats.effect.{ ExitCode, IO }
 import cats.effect.std.Console
 import com.monovore.decline.Help
-import synnks.credenza.broker.{ BrokerFailure, BrokerProtocol }
-import synnks.credenza.broker.BrokerProtocol.Reply
+import synnks.credenza.aws.RoleCredentials
+import synnks.credenza.aws.config.ConfigNames.ProfileName
+import synnks.credenza.aws.sso.SsoApiError.SetupFailure
+import synnks.credenza.broker.{ BrokerFailure, BrokerSettings }
+import synnks.credenza.broker.protocol.BrokerProtocol
+import synnks.credenza.broker.protocol.BrokerProtocol.Reply
 import synnks.credenza.credentials.CredentialError
-import synnks.credenza.model.ConfigNames.ProfileName
-import synnks.credenza.model.RoleCredentials
-import synnks.credenza.model.SsoApiError.SetupFailure
-import synnks.credenza.settings.BrokerSettings
 
 import java.time.Instant
 
