@@ -35,7 +35,7 @@ final private[credenza] class BrokerFixture private (val home: Path, val setting
       val respond = listener.accept
         .take(1)
         .evalMap { peer =>
-          SocketFraming.read(peer) *> peer.write(frame)
+          BrokerProtocol.requests.read(peer.reads) *> peer.write(frame)
         }
         .compile
         .drain

@@ -52,7 +52,7 @@ object CredenzaApp extends IOApp {
           case Left(failure)                     => fail(BrokerMessages.failure(failure))
           case Right(Reply.Refused(error))       => fail(BrokerMessages.rejection(error))
           case Right(Reply.Granted(credentials)) =>
-            val json = BrokerProtocol.processCredentialJson(credentials).noSpaces
+            val json = BrokerProtocol.processCredentials.encode(credentials)
             currentTime.flatMap { now =>
               if (credentials.isValidAt(now)) output(json).as(ExitCode.Success)
               else fail(CredentialError.ExpiredCredentials.message)

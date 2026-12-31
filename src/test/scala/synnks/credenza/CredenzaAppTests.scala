@@ -86,8 +86,8 @@ class CredenzaAppTests extends CatsEffectSuite {
 
   test("timeouts and malformed replies report one diagnostic and leave stdout empty") {
     val credentials = roleCredentials(expiry)
-    val granted     = BrokerProtocol.encodeReply(Reply.Granted(credentials))
-    val timedOut    = BrokerProtocol.encodeReply(Reply.Refused(Rejection.TimedOut))
+    val granted     = BrokerProtocol.replyJson.encode(Reply.Granted(credentials))
+    val timedOut    = BrokerProtocol.replyJson.encode(Reply.Refused(Rejection.TimedOut))
     val invalid     = "The Credenza broker returned an invalid response."
     val index       = granted.indexOf(credentials.accessKeyId.value)
     assert(index >= 0)

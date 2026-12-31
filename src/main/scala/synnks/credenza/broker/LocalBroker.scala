@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import fs2.{ Chunk, Stream }
 import fs2.io.net.{ Network, Socket }
 import synnks.credenza.broker.BrokerFailure.*
-import synnks.credenza.broker.BrokerProtocol.{ Rejection, Reply }
+import synnks.credenza.broker.BrokerProtocol.{ replies, requests, Rejection, Reply }
 import synnks.credenza.credentials.CredentialResolver
 import synnks.credenza.model.ConfigNames.ProfileName
 import synnks.credenza.settings.{ BrokerDirectoryPath, BrokerSettings }
@@ -31,12 +31,11 @@ private[credenza] object LocalBroker {
 
   def request(settings: BrokerSettings, profile: ProfileName): IO[Either[BrokerFailure, Reply]] =
     IO.defer {
-      val encoded = SocketFraming.encode(BrokerProtocol.encodeRequest(profile))
-      val result  = for {
-        frame  <- EitherT.fromOption[ResourceIO](encoded, RequestTooLarge)
+      val result = for {
+        frame  <- EitherT.fromOption[ResourceIO](requests.encode(profile), RequestTooLarge)
         socket <- EitherT(connect(settings.directory))
-        line   <- EitherT(attempt(Unavailable)(socket.write(frame) *> SocketFraming.read(socket)).toResource)
-        reply  <- EitherT.fromOption[ResourceIO](line.flatMap(BrokerProtocol.decodeReply), InvalidResponse)
+        reply  <- EitherT(attempt(Unavailable)(socket.write(frame) *> replies.read(socket.reads)).toResource)
+                    .subflatMap(_.toRight(InvalidResponse))
       } yield reply
       result.value.use(IO.pure)
     }.timeoutTo(settings.timeouts.client, IO.pure(Left(TimedOut)))
@@ -52,8 +51,7 @@ private[credenza] object LocalBroker {
     resolver: CredentialResolver
   ): IO[Either[BrokerFailure, Unit]] = {
     val timeouts = settings.timeouts
-    val read     = SocketFraming.read(socket).map(_.flatMap(BrokerProtocol.decodeRequest))
-    val reply    = transfer(timeouts.request)(read.timed).semiflatMap {
+    val reply    = transfer(timeouts.request)(requests.read(socket.reads).timed).semiflatMap {
       case (_, None)                => IO.pure(Reply.Refused(Rejection.InvalidRequest))
       case (elapsed, Some(profile)) => resolveReply(profile, resolver, timeouts.request - elapsed)
     }
@@ -80,8 +78,6 @@ private[credenza] object LocalBroker {
         .timeoutTo(remaining, timedOut)
   }
 
-  private def encodeReply(reply: Reply): Either[BrokerFailure, Chunk[Byte]] = {
-    def frame(value: Reply) = SocketFraming.encode(BrokerProtocol.encodeReply(value))
-    frame(reply).orElse(frame(Reply.Refused(Rejection.ResponseTooLarge))).toRight(InvalidResponse)
-  }
+  private def encodeReply(reply: Reply): Either[BrokerFailure, Chunk[Byte]] =
+    replies.encode(reply).orElse(replies.encode(Reply.Refused(Rejection.ResponseTooLarge))).toRight(InvalidResponse)
 }

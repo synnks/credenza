@@ -17,7 +17,7 @@ import scala.concurrent.duration.*
 class LocalBrokerTests extends CatsEffectSuite {
   private val profile       = ProfileName("staging")
   private val alias         = ProfileName("alias")
-  private val requestText   = BrokerProtocol.encodeRequest(profile)
+  private val requestText   = BrokerProtocol.requestJson.encode(profile)
   private val maxFrameBytes = 64 * 1024
   private val deadline      = 5.seconds
 
@@ -110,10 +110,10 @@ class LocalBrokerTests extends CatsEffectSuite {
               _     <- peer.write(request)
               other <- LocalBroker.request(fixture.settings, alias)
               _     <- peer.write(Chunk.singleton('\n'.toByte))
-              reply <- SocketFraming.read(peer)
+              reply <- BrokerProtocol.replies.read(peer.reads)
             } yield {
               assertEquals(other, Right(Reply.Granted(credentials)))
-              assertEquals(reply.flatMap(BrokerProtocol.decodeReply), Some(Reply.Granted(credentials)))
+              assertEquals(reply, Some(Reply.Granted(credentials)))
             }
           }
         }
@@ -199,8 +199,8 @@ class LocalBrokerTests extends CatsEffectSuite {
     fixture.connect
       .use { peer =>
         // Linux can reset the connection after the reply when an oversized request leaves unread bytes.
-        (peer.write(frame) *> SocketFraming.read(peer)).map { line =>
-          line.flatMap(BrokerProtocol.decodeReply).getOrElse(fail("Expected a complete broker reply"))
+        (peer.write(frame) *> BrokerProtocol.replies.read(peer.reads)).map { reply =>
+          reply.getOrElse(fail("Expected a complete broker reply"))
         }
       }
       .timeout(deadline)
